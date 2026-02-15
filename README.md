@@ -23,6 +23,7 @@ The goal is not to build one creature. It is to build the **parts** from which m
 | [AI Usage](AI_USAGE.md) | Model budgeting: Opus vs. Sonnet vs. Haiku vs. ChatGPT fallback |
 | [Observer](OBSERVER.md) | The terrarium + internals log interface for watching entities live |
 | [Emergence](EMERGENCE.md) | How the disciplines combine into lifelike behavior |
+| [Roadmap](ROADMAP.md) | What to build first, in what order, and why |
 | [Open Questions](OPEN_QUESTIONS.md) | Active unknowns, tensions, and explorations |
 | [Glossary](GLOSSARY.md) | Shared terminology across all documents |
 

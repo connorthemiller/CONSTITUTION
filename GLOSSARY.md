@@ -4,9 +4,13 @@ Shared terminology used across all constitution documents. When a term could mea
 
 ---
 
+**Adapter** — A perception module that converts a specific kind of real-world input (web article, image, video, audio, ambient data) into a standardized percept. The entity's "sense organs."
+
 **Agent loop** — The continuous cycle of perception → reasoning → action → environmental feedback that constitutes the entity's basic operating rhythm. Distinct from a single LLM invocation.
 
 **Affect** — The entity's current emotional/feeling state, represented as internal variables that influence perception, decision-making, and behavior. Not the same as expressed emotion.
+
+**Attention gate** — The filter between perception and cognition. Determines which percepts are deeply processed based on drive state, salience, and surprise. Not everything perceived is attended to.
 
 **Behavior** — An action that arises from internal state + environmental context, as opposed to a *response*, which is a direct reaction to input. Behavior implies motivation; response implies stimulus.
 
@@ -26,9 +30,13 @@ Shared terminology used across all constitution documents. When a term could mea
 
 **Environment** — The digital space(s) the entity inhabits and perceives. Not the same as "interface" — an environment has state, structure, and other actors.
 
+**Event bus** — The pub/sub messaging system connecting all modules. Every module emits events; other modules and the Observer subscribe. The nervous system's axons — connects everything without coupling anything.
+
 **Legibility** — The degree to which an observer can form an accurate mental model of the entity's internal state from its external behavior. High legibility = you can tell what it's "feeling" or "wanting."
 
-**Percept** — A processed unit of environmental information, filtered through attention and shaped by expectation. Not raw data — a percept is what the entity *notices*.
+**Percept** — A structured unit of processed sensory input, produced by an adapter. Contains: source, summary, content, novelty, valence, arousal, salience, timestamp. The common format that all sensory channels output and all downstream modules consume.
+
+**Tick** — One cycle of the entity's internal clock. All modules update per tick. The Observer syncs to ticks. Ticks are the entity's subjective time, independent of wall clock.
 
 **Internals Log** — The right panel of the Observer. A scrolling, human-readable feed of the entity's internal events (perceptions, drive changes, decisions, memory operations). Shows *why* the creature is doing what it's doing.
 
