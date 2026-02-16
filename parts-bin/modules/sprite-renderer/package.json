@@ -1,0 +1,16 @@
+{
+  "name": "sprite-renderer",
+  "version": "1.0.0",
+  "description": "Renders sprite with mood-modulated animation",
+  "main": "index.js",
+  "scripts": {
+    "test": "jest"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "jest": "^30.2.0"
+  }
+}
