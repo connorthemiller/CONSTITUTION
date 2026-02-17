@@ -1,4 +1,4 @@
-// Inline components for browser demo - Phase 1
+// Inline components for browser demo - Phase 1.5
 // In production, these would be bundled from the parts-bin
 
 // ===== EVENT BUS =====
@@ -472,6 +472,32 @@ class SimpleEnvironment {
     };
   }
 
+  addObject(object) {
+    this.objects.push({
+      ...object,
+      discovered: false
+    });
+  }
+
+  removeObject(objectId) {
+    const index = this.objects.findIndex(obj => obj.id === objectId);
+    if (index !== -1) {
+      this.objects.splice(index, 1);
+      this.discoveredObjects.delete(objectId);
+    }
+  }
+
+  reset() {
+    this.entityPosition = {
+      x: this.width / 2,
+      y: this.height / 2
+    };
+    this.discoveredObjects.clear();
+    for (const obj of this.objects) {
+      obj.discovered = false;
+    }
+  }
+
   _calculateDistance(p1, p2) {
     return Math.sqrt(
       Math.pow(p2.x - p1.x, 2) + Math.pow(p2.y - p1.y, 2)
@@ -603,7 +629,7 @@ class SpriteRenderer {
   constructor(eventBus, canvasContext, config = {}) {
     this.eventBus = eventBus;
     this.ctx = canvasContext;
-    this.spriteSize = config.spriteSize ?? 20;
+    this.spriteSize = config.spriteSize ?? 24;
     this.color = config.color ?? '#4ecdc4';
     this.animationSpeed = config.animationSpeed ?? 1.0;
 
@@ -638,10 +664,24 @@ class SpriteRenderer {
     const finalX = position.x + this.jitterOffset.x;
     const finalY = position.y + this.bounceOffset + this.jitterOffset.y;
 
-    this.ctx.fillStyle = this.color;
-    this.ctx.beginPath();
-    this.ctx.arc(finalX, finalY, this.spriteSize / 2, 0, Math.PI * 2);
-    this.ctx.fill();
+    // Lobster emoji
+    this.ctx.font = `${this.spriteSize}px serif`;
+    this.ctx.textAlign = 'center';
+    this.ctx.textBaseline = 'middle';
+    this.ctx.fillText('🦞', finalX, finalY);
+
+    // Mood label below creature
+    if (mood.label) {
+      this.ctx.font = '11px Monaco, monospace';
+      this.ctx.textAlign = 'center';
+      this.ctx.textBaseline = 'top';
+      this.ctx.shadowColor = 'rgba(0,0,0,0.8)';
+      this.ctx.shadowBlur = 3;
+      this.ctx.fillStyle = '#e0e0e0';
+      this.ctx.fillText(mood.label, finalX, finalY + this.spriteSize / 2 + 4);
+      this.ctx.shadowColor = 'transparent';
+      this.ctx.shadowBlur = 0;
+    }
 
     this.eventBus.emit('sprite:rendered', {
       position: { x: finalX, y: finalY },
@@ -657,12 +697,165 @@ class SpriteRenderer {
       this.ctx.clearRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
     }
   }
+
+  resetAnimation() {
+    this.frame = 0;
+  }
 }
 
-// ===== CREATURE =====
-class Creature {
+// ===== DIRECTION RESOLVER =====
+const OPPOSITES = {
+  north: 'south', south: 'north',
+  east: 'west', west: 'east',
+  northeast: 'southwest', southwest: 'northeast',
+  northwest: 'southeast', southeast: 'northwest'
+};
+
+function resolveDirection(fromX, fromY, toX, toY) {
+  const dx = toX - fromX;
+  const dy = toY - fromY;
+
+  if (dx === 0 && dy === 0) return 'none';
+
+  const angle = Math.atan2(dy, dx) * (180 / Math.PI);
+
+  if (angle >= -22.5 && angle < 22.5) return 'east';
+  if (angle >= 22.5 && angle < 67.5) return 'southeast';
+  if (angle >= 67.5 && angle < 112.5) return 'south';
+  if (angle >= 112.5 && angle < 157.5) return 'southwest';
+  if (angle >= 157.5 || angle < -157.5) return 'west';
+  if (angle >= -157.5 && angle < -112.5) return 'northwest';
+  if (angle >= -112.5 && angle < -67.5) return 'north';
+  if (angle >= -67.5 && angle < -22.5) return 'northeast';
+
+  return 'none';
+}
+
+function oppositeDirection(direction) {
+  return OPPOSITES[direction] || 'none';
+}
+
+// ===== ACTION GENERATOR =====
+class ActionGenerator {
+  constructor(config = {}) {
+    this.resolveDirection = config.resolveDirection;
+    this.oppositeDirection = config.oppositeDirection;
+    this.typeActions = config.typeActions || {};
+    this.baselineActions = config.baselineActions || [];
+    this.approachDistance = config.approachDistance ?? 15;
+    this.interactRange = config.interactRange ?? 15;
+  }
+
+  generate(percepts) {
+    const actions = [];
+
+    if (percepts && percepts.length > 0) {
+      for (const percept of percepts) {
+        const generated = this._actionsForPercept(percept);
+        for (const action of generated) {
+          actions.push(action);
+        }
+      }
+    }
+
+    for (const baseline of this.baselineActions) {
+      actions.push({ ...baseline });
+    }
+
+    return actions;
+  }
+
+  _actionsForPercept(percept) {
+    const objectType = percept.metadata && percept.metadata.objectType;
+    if (!objectType) return [];
+
+    const typeConfig = this.typeActions[objectType];
+    if (!typeConfig) return [];
+
+    const distance = percept.metadata.distance;
+    const direction = percept.metadata.direction;
+    const objectId = percept.metadata.objectId;
+    const actions = [];
+
+    if (objectType === 'obstacle') {
+      if (typeConfig.flee) {
+        const fleeDir = this.oppositeDirection(direction);
+        actions.push({
+          id: `flee_${objectId}`,
+          satisfiesDrive: typeConfig.flee.satisfiesDrive || null,
+          cost: typeConfig.flee.cost ?? 0,
+          weight: typeConfig.flee.weight ?? 0.8,
+          movement: { direction: fleeDir, distance: this.approachDistance },
+          fatigueCost: typeConfig.flee.fatigueCost ?? 0
+        });
+      }
+    } else {
+      const effectiveInteractRange = this._getInteractRange(typeConfig);
+
+      if (distance <= effectiveInteractRange) {
+        const interactConfig = this._getInteractAction(typeConfig);
+        if (interactConfig) {
+          actions.push({
+            id: `${interactConfig.name}_${objectId}`,
+            satisfiesDrive: interactConfig.config.satisfiesDrive || null,
+            cost: interactConfig.config.cost ?? 0,
+            weight: interactConfig.config.weight ?? 1.0,
+            movement: null,
+            fatigueCost: interactConfig.config.fatigueCost ?? 0,
+            interactTarget: objectId
+          });
+        }
+      } else {
+        if (typeConfig.approach) {
+          actions.push({
+            id: `approach_${objectId}`,
+            satisfiesDrive: typeConfig.approach.satisfiesDrive || null,
+            cost: typeConfig.approach.cost ?? 0,
+            weight: typeConfig.approach.weight ?? 1.0,
+            movement: { direction: direction, distance: this.approachDistance },
+            fatigueCost: typeConfig.approach.fatigueCost ?? 0
+          });
+        }
+      }
+    }
+
+    return actions;
+  }
+
+  _getInteractRange(typeConfig) {
+    for (const [name, config] of Object.entries(typeConfig)) {
+      if (name !== 'approach' && name !== 'flee' && config.interactRange) {
+        return config.interactRange;
+      }
+    }
+    return this.interactRange;
+  }
+
+  _getInteractAction(typeConfig) {
+    for (const [name, config] of Object.entries(typeConfig)) {
+      if (name !== 'approach' && name !== 'flee') {
+        return { name, config };
+      }
+    }
+    return null;
+  }
+}
+
+// ===== CREATURE V2 =====
+class CreatureV2 {
   constructor(components) {
-    Object.assign(this, components);
+    this.bus = components.bus;
+    this.driveManager = components.driveManager;
+    this.moodDeriver = components.moodDeriver;
+    this.actionSelector = components.actionSelector;
+    this.environment = components.environment;
+    this.perception = components.perception;
+    this.renderer = components.renderer;
+    this.actionGenerator = components.actionGenerator;
+    this.foodRespawnMs = components.foodRespawnMs ?? 15000;
+
+    this.eatenFood = [];
+
     this.bus.on('tick', (data) => this.onTick(data.elapsedMs));
   }
 
@@ -672,28 +865,126 @@ class Creature {
     const driveState = this.driveManager.getState();
     const mood = this.moodDeriver.getMood(driveState);
 
-    this.perception.perceive();
+    const percepts = this.perception.perceive();
 
-    const action = this.actionSelector.select(driveState, this.actions);
+    const actions = this.actionGenerator.generate(percepts);
+
+    const action = this.actionSelector.select(driveState, actions);
 
     if (action) {
-      if (action.movement) {
-        this.environment.moveEntity(action.movement.direction, action.movement.distance);
-      }
+      this._executeAction(action, elapsedMs);
+    }
 
-      if (action.satisfiesDrive && action.cost !== undefined) {
-        if (action.cost > 0) {
-          this.driveManager.satisfy(action.satisfiesDrive, action.cost);
-        } else if (action.cost < 0) {
-          const currentValue = this.driveManager.getDrive(action.satisfiesDrive);
-          this.driveManager.setDrive(action.satisfiesDrive, Math.min(1.0, currentValue - action.cost));
-        }
+    this._processRespawns(elapsedMs);
+
+    const position = this.environment.getState().entity;
+    this.renderer.render(position, mood);
+  }
+
+  _executeAction(action, elapsedMs) {
+    if (action.movement) {
+      this.environment.moveEntity(action.movement.direction, action.movement.distance);
+
+      if (action.fatigueCost && action.fatigueCost > 0) {
+        this._addToDrive('fatigue', action.fatigueCost);
       }
     }
 
-    const position = this.environment.getState().entity;
-    // Don't clear here - let the Observer handle full rendering
-    this.renderer.render(position, mood);
+    if (action.satisfiesDrive && action.cost > 0) {
+      this.driveManager.satisfy(action.satisfiesDrive, action.cost);
+    }
+
+    if (action.interactTarget) {
+      this._handleInteraction(action);
+    }
+
+    this.bus.emit('creature:acted', {
+      actionId: action.id,
+      satisfiesDrive: action.satisfiesDrive,
+      interactTarget: action.interactTarget || null
+    });
+  }
+
+  _handleInteraction(action) {
+    if (action.id.startsWith('eat_')) {
+      this._eatFood(action.interactTarget);
+    }
+  }
+
+  _eatFood(foodId) {
+    const envState = this.environment.getState();
+    const foodObj = envState.objects.find(obj => obj.id === foodId);
+
+    if (!foodObj) return;
+
+    this.eatenFood.push({
+      id: foodObj.id,
+      x: foodObj.x,
+      y: foodObj.y,
+      type: foodObj.type,
+      radius: foodObj.radius,
+      timeRemaining: this.foodRespawnMs
+    });
+
+    this.environment.removeObject(foodId);
+
+    this.bus.emit('creature:ate', {
+      objectId: foodId,
+      respawnIn: this.foodRespawnMs
+    });
+  }
+
+  _processRespawns(elapsedMs) {
+    const stillEaten = [];
+
+    for (const food of this.eatenFood) {
+      food.timeRemaining -= elapsedMs;
+
+      if (food.timeRemaining <= 0) {
+        this.environment.addObject({
+          id: food.id,
+          x: food.x,
+          y: food.y,
+          type: food.type,
+          radius: food.radius
+        });
+
+        this.bus.emit('environment:respawned', {
+          objectId: food.id
+        });
+      } else {
+        stillEaten.push(food);
+      }
+    }
+
+    this.eatenFood = stillEaten;
+  }
+
+  _addToDrive(driveName, amount) {
+    try {
+      const current = this.driveManager.getDrive(driveName);
+      this.driveManager.setDrive(driveName, Math.min(1.0, current + amount));
+    } catch (e) {
+      // Drive doesn't exist, skip
+    }
+  }
+
+  getState() {
+    return {
+      drives: this.driveManager.getState(),
+      mood: this.moodDeriver.getMood(this.driveManager.getState()),
+      environment: this.environment.getState(),
+      frame: this.renderer.frame,
+      eatenFood: this.eatenFood.map(f => ({ id: f.id, timeRemaining: f.timeRemaining }))
+    };
+  }
+
+  reset() {
+    const driveNames = this.driveManager.getDriveNames();
+    driveNames.forEach(name => this.driveManager.resetDrive(name));
+    this.environment.reset();
+    this.renderer.resetAnimation();
+    this.eatenFood = [];
   }
 }
 
@@ -768,7 +1059,7 @@ class Observer {
     const envWidth = canvasRect.width;
     const envHeight = canvasRect.height;
 
-    // Phase 1 config with responsive positioning
+    // Phase 1.5 config with responsive positioning
     const config = {
       environment: {
         width: envWidth,
@@ -783,7 +1074,8 @@ class Observer {
       },
       drives: {
         curiosity: { baseline: 0.5, decayRate: 0.02, threshold: 0.75 },
-        hunger: { baseline: 0.3, decayRate: 0.01, threshold: 0.7 }
+        hunger: { baseline: 0.3, decayRate: 0.015, threshold: 0.7 },
+        fatigue: { baseline: 0.0, decayRate: 0.005, threshold: 0.8 }
       },
       perception: {
         range: 60,
@@ -792,26 +1084,48 @@ class Observer {
       },
       actionSelector: {
         noiseLevel: 0.15,
-        inhibitionThreshold: 0.25,
+        inhibitionThreshold: 0.15,
         actionCooldown: 500
       },
       sprite: {
-        size: 20,
+        size: 24,
         color: "#4ecdc4"
       },
-      actions: [
-        { id: "explore_random", satisfiesDrive: "curiosity", cost: 0.1, weight: 1.0, movement: { direction: "random", distance: 15 } },
-        { id: "rest", satisfiesDrive: "hunger", cost: -0.1, weight: 0.5, movement: null }
-      ]
+      actionGenerator: {
+        resolveDirection,
+        oppositeDirection,
+        typeActions: {
+          food: {
+            approach: { satisfiesDrive: 'hunger', weight: 1.2 },
+            eat: { satisfiesDrive: 'hunger', cost: 0.4, weight: 1.5, interactRange: 15 }
+          },
+          landmark: {
+            approach: { satisfiesDrive: 'curiosity', weight: 1.0 },
+            investigate: { satisfiesDrive: 'curiosity', cost: 0.3, weight: 1.2, interactRange: 20 }
+          },
+          obstacle: {
+            flee: { satisfiesDrive: null, weight: 0.8 }
+          }
+        },
+        baselineActions: [
+          { id: 'explore_random', satisfiesDrive: 'curiosity', cost: 0.05, weight: 0.6,
+            movement: { direction: 'random', distance: 15 }, fatigueCost: 0.02 },
+          { id: 'rest', satisfiesDrive: 'fatigue', cost: 0.15, weight: 0.4, movement: null }
+        ],
+        approachDistance: 15,
+        interactRange: 15
+      },
+      foodRespawnMs: 15000
     };
 
-    // Create Phase 1 creature
+    // Create Phase 1.5 creature
     const driveManager = new DriveManager(config.drives, this.bus);
     const moodDeriver = new MoodDeriver(this.bus);
     const actionSelector = new ActionSelector(this.bus, config.actionSelector);
     const environment = new SimpleEnvironment(this.bus, config.environment);
     const perception = new SimplePerception(this.bus, environment, config.perception);
     const renderer = new SpriteRenderer(this.bus, this.ctx, config.sprite);
+    const actionGenerator = new ActionGenerator(config.actionGenerator);
 
     // Setup canvas and rendering BEFORE creating creature
     // This ensures environment renders before sprite
@@ -827,7 +1141,7 @@ class Observer {
       }
     });
 
-    this.creature = new Creature({
+    this.creature = new CreatureV2({
       bus: this.bus,
       driveManager,
       moodDeriver,
@@ -835,13 +1149,15 @@ class Observer {
       environment,
       perception,
       renderer,
-      actions: config.actions
+      actionGenerator,
+      foodRespawnMs: config.foodRespawnMs
     });
 
     this.tickLoop = new TickLoop(100, this.bus);
 
     this.setupEventListeners();
     this.setupControls();
+    this.setupPanel();
     this.renderEnvironment();
   }
 
@@ -879,11 +1195,6 @@ class Observer {
       this.ctx.beginPath();
       this.ctx.arc(obj.x, obj.y, obj.radius, 0, Math.PI * 2);
       this.ctx.fill();
-
-      // Label
-      this.ctx.fillStyle = '#666';
-      this.ctx.font = '10px Monaco';
-      this.ctx.fillText(obj.id, obj.x - 15, obj.y - obj.radius - 5);
     }
   }
 
@@ -911,6 +1222,20 @@ class Observer {
     this.bus.on('perception:noticed', (data) => {
       this.log(`perceived ${data.count} object(s)`, 'perception', 'perception');
     });
+
+    this.bus.on('creature:acted', (data) => {
+      if (data.interactTarget) {
+        this.log(`${data.actionId} → ${data.interactTarget}`, 'creature', 'creature');
+      }
+    });
+
+    this.bus.on('creature:ate', (data) => {
+      this.log(`ate ${data.objectId} (respawns in ${(data.respawnIn / 1000).toFixed(0)}s)`, 'creature', 'creature');
+    });
+
+    this.bus.on('environment:respawned', (data) => {
+      this.log(`${data.objectId} respawned`, 'environment', 'environment');
+    });
   }
 
   setupControls() {
@@ -935,6 +1260,23 @@ class Observer {
       document.getElementById('speedBtn').textContent = `Speed: ${this.currentSpeed}x`;
       this.log(`speed: ${this.currentSpeed}x`, 'system', 'system');
     };
+  }
+
+  setupPanel() {
+    const panel = document.getElementById('bottomPanel');
+    const handle = document.getElementById('panelHandle');
+    handle.addEventListener('click', () => {
+      panel.classList.toggle('expanded');
+      // Recalc canvas after panel transition finishes
+      setTimeout(() => {
+        const rect = this.canvas.getBoundingClientRect();
+        this.canvas.width = rect.width;
+        this.canvas.height = rect.height;
+        this.creature.environment.width = rect.width;
+        this.creature.environment.height = rect.height;
+        this.renderEnvironment();
+      }, 320);
+    });
   }
 
   log(message, category, type) {
@@ -968,5 +1310,5 @@ class Observer {
 
 // Start the observer
 const observer = new Observer();
-observer.log('Observer initialized - Phase 1', 'system', 'system');
+observer.log('Observer initialized - Phase 1.5', 'system', 'system');
 observer.log('Click "Start" to begin', 'system', 'system');

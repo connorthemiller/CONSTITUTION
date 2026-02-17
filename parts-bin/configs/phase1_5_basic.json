@@ -1,0 +1,55 @@
+{
+  "name": "phase1_5_creature",
+  "environment": {
+    "width": 400,
+    "height": 300,
+    "objects": [
+      { "id": "food1", "x": 100, "y": 100, "type": "food", "radius": 8 },
+      { "id": "food2", "x": 300, "y": 100, "type": "food", "radius": 8 },
+      { "id": "obstacle1", "x": 200, "y": 200, "type": "obstacle", "radius": 12 },
+      { "id": "landmark1", "x": 350, "y": 250, "type": "landmark", "radius": 10 },
+      { "id": "food3", "x": 50, "y": 250, "type": "food", "radius": 8 }
+    ]
+  },
+  "drives": {
+    "curiosity": { "baseline": 0.5, "decayRate": 0.02, "threshold": 0.75 },
+    "hunger": { "baseline": 0.3, "decayRate": 0.015, "threshold": 0.7 },
+    "fatigue": { "baseline": 0.0, "decayRate": 0.005, "threshold": 0.8 }
+  },
+  "perception": {
+    "range": 60,
+    "fieldOfView": 360,
+    "minSalience": 0.2
+  },
+  "actionSelector": {
+    "noiseLevel": 0.15,
+    "inhibitionThreshold": 0.15,
+    "actionCooldown": 500
+  },
+  "sprite": {
+    "size": 20,
+    "color": "#4ecdc4"
+  },
+  "actionGenerator": {
+    "typeActions": {
+      "food": {
+        "approach": { "satisfiesDrive": "hunger", "weight": 1.2 },
+        "eat": { "satisfiesDrive": "hunger", "cost": 0.4, "weight": 1.5, "interactRange": 15 }
+      },
+      "landmark": {
+        "approach": { "satisfiesDrive": "curiosity", "weight": 1.0 },
+        "investigate": { "satisfiesDrive": "curiosity", "cost": 0.3, "weight": 1.2, "interactRange": 20 }
+      },
+      "obstacle": {
+        "flee": { "satisfiesDrive": null, "weight": 0.8 }
+      }
+    },
+    "baselineActions": [
+      { "id": "explore_random", "satisfiesDrive": "curiosity", "cost": 0.05, "weight": 0.6, "movement": { "direction": "random", "distance": 15 }, "fatigueCost": 0.02 },
+      { "id": "rest", "satisfiesDrive": "fatigue", "cost": 0.15, "weight": 0.4, "movement": null }
+    ],
+    "approachDistance": 15,
+    "interactRange": 15
+  },
+  "foodRespawnMs": 15000
+}
