@@ -856,7 +856,7 @@ class SpriteRenderer {
     }
   }
 
-  render(position, mood, name, bubbleState) {
+  render(position, mood, name, bubbleState, stageScale = 1.0) {
     const valence = mood.valence ?? 0;
     const arousal = mood.arousal ?? 0;
 
@@ -914,12 +914,14 @@ class SpriteRenderer {
       this.ctx.restore();
     }
 
-    // Species emoji (with scale pulse)
+    // Species emoji (with scale pulse + stage scale)
     this.ctx.save();
-    if (this.effects.scalePulse > 0) {
-      const scale = 1 + this.effects.scalePulse * 0.3;
+    const baseScale = stageScale;
+    const pulseScale = this.effects.scalePulse > 0 ? 1 + this.effects.scalePulse * 0.3 : 1;
+    const totalScale = baseScale * pulseScale;
+    if (totalScale !== 1) {
       this.ctx.translate(finalX, finalY);
-      this.ctx.scale(scale, scale);
+      this.ctx.scale(totalScale, totalScale);
       this.ctx.translate(-finalX, -finalY);
     }
     this.ctx.fillStyle = '#ffffff';
@@ -1103,6 +1105,15 @@ class BubbleSpeech {
         this._trigger(['home...', 'I like here'][Math.random() < 0.5 ? 0 : 1], 2);
       }
     });
+
+    this.eventBus.on('creature:stage-changed', (data) => {
+      if (data.creatureId !== this.creatureId) return;
+      if (data.newStage === 'juvenile') {
+        this._trigger(['growing up!', 'getting bigger'][Math.random() < 0.5 ? 0 : 1], 8);
+      } else if (data.newStage === 'adult') {
+        this._trigger(['all grown up', 'mature now'][Math.random() < 0.5 ? 0 : 1], 8);
+      }
+    });
   }
 
   _trigger(text, priority) {
@@ -1192,6 +1203,10 @@ class JournalGenerator {
     if (action === 'explore_random') return `Wandered near ${region}`;
     if (action === 'rest') return 'Rested for a while';
     if (action.startsWith('recall_')) return `Remembered ${region}`;
+    if (action.startsWith('grew_to_')) {
+      const stage = action.replace('grew_to_', '');
+      return `Grew into a ${stage}`;
+    }
     return `Did something near ${region}`;
   }
 
@@ -1588,12 +1603,31 @@ class CreatureV2 {
     this.isGrabbed = false;
     this.name = null;
 
+    // Developmental stages
+    this.ageTicks = 0;
+    this.interactionCounts = {};
+    this._lastStage = 'hatchling';
+
     this._tickHandler = (data) => this.onTick(data.elapsedMs);
     this.bus.on('tick', this._tickHandler);
   }
 
   onTick(elapsedMs) {
     this.tickCount++;
+    this.ageTicks++;
+
+    // Check for stage transitions
+    const currentStage = this.stage;
+    if (currentStage !== this._lastStage) {
+      this._applyStageModifiers();
+      this.bus.emit('creature:stage-changed', {
+        creatureId: this.id,
+        oldStage: this._lastStage,
+        newStage: currentStage,
+        ageTicks: this.ageTicks
+      });
+      this._lastStage = currentStage;
+    }
 
     // 1. Update drives
     this.driveManager.update(elapsedMs);
@@ -1613,7 +1647,7 @@ class CreatureV2 {
     if (this.isGrabbed) {
       this._processRespawns(elapsedMs);
       const position = this.environment.getEntityPosition(this.id);
-      if (position) this.renderer.render(position, mood, this.name, this.bubbleSpeech?.getState());
+      if (position) this.renderer.render(position, mood, this.name, this.bubbleSpeech?.getState(), this.stageScale);
       return;
     }
 
@@ -1622,6 +1656,9 @@ class CreatureV2 {
 
     // 4. Perceive
     const percepts = this.perception.perceive();
+
+    // 4b. Apply habituation
+    this._applyHabituation(percepts);
 
     // 5. Generate actions from percepts
     const actions = this.actionGenerator.generate(percepts);
@@ -1636,6 +1673,8 @@ class CreatureV2 {
     // 8. Execute action
     if (action) {
       this._executeAction(action, elapsedMs);
+      // Track interaction counts for habituation
+      if (action.interactTarget) this._trackInteraction(action.interactTarget);
     }
 
     // 9. Record episode
@@ -1649,7 +1688,7 @@ class CreatureV2 {
 
     // 11. Render
     const position = this.environment.getEntityPosition(this.id);
-    if (position) this.renderer.render(position, mood, this.name, this.bubbleSpeech?.getState());
+    if (position) this.renderer.render(position, mood, this.name, this.bubbleSpeech?.getState(), this.stageScale);
   }
 
   _generateMemoryActions(driveState) {
@@ -1955,6 +1994,47 @@ class CreatureV2 {
     };
   }
 
+  get stage() {
+    if (this.ageTicks < 3000) return 'hatchling';
+    if (this.ageTicks < 18000) return 'juvenile';
+    return 'adult';
+  }
+
+  get stageScale() {
+    if (this.stage === 'hatchling') return 0.75;
+    if (this.stage === 'juvenile') return 0.88;
+    return 1.0;
+  }
+
+  _applyStageModifiers() {
+    const stage = this.stage;
+    if (this.associativeMap) {
+      this.associativeMap.reinforceAmount =
+        stage === 'hatchling' ? 0.4 : stage === 'juvenile' ? 0.3 : 0.2;
+    }
+    this.actionSelector.noiseLevel =
+      stage === 'hatchling' ? 0.3 : stage === 'juvenile' ? 0.2 : 0.1;
+  }
+
+  _applyHabituation(percepts) {
+    const stageMultiplier = this.stage === 'hatchling' ? 0.3
+      : this.stage === 'juvenile' ? 0.6 : 1.0;
+
+    for (const percept of percepts) {
+      const objId = percept.metadata?.objectId;
+      if (!objId) continue;
+      const count = this.interactionCounts[objId] || 0;
+      const factor = 1 / (1 + count * 0.5 * stageMultiplier);
+      percept.salience *= factor;
+      percept.novelty *= factor;
+    }
+  }
+
+  _trackInteraction(objectId) {
+    if (!objectId) return;
+    this.interactionCounts[objectId] = (this.interactionCounts[objectId] || 0) + 1;
+  }
+
   destroy() {
     this.bus.off('tick', this._tickHandler);
   }
@@ -2111,13 +2191,9 @@ class Observer {
     this.draggingCreatureId = null;
     this.dragStartPos = null;
     this.userObjectCounter = 0;
-    this.lastTapTime = 0;
-    this.lastTapPos = null;
-    this.lastTapCreatureId = null;
     this.emojiPickerPos = null;
     this.autoSaveInterval = null;
     this.pendingTap = null;      // { creatureId, pos, pointerId, time }
-    this.tapTimeout = null;      // setTimeout ID for single-tap journal
     this.journalGenerator = null; // lazy init on first showJournal
 
     // Setup canvas and rendering BEFORE creating creatures
@@ -2142,7 +2218,7 @@ class Observer {
     this.log('Phase 3 - Individuality & Social', 'system', 'system');
     if (!this.loadFromStorage()) {
       this.log('Add creatures with "+ Creature" button', 'system', 'system');
-      this.log('Tap to drop objects \u00b7 Drag creatures \u00b7 Double-tap to name', 'system', 'system');
+      this.log('Tap to drop objects \u00b7 Drag creatures \u00b7 Tap creature for journal', 'system', 'system');
       this.renderEnvironment();
     }
 
@@ -2232,6 +2308,11 @@ class Observer {
       if (restoreData.episodicMemory) episodicMemory.loadState(restoreData.episodicMemory);
       // Restore eaten food
       if (restoreData.eatenFood) creature.eatenFood = restoreData.eatenFood;
+      // Restore developmental state (v2) or default to adult for v1 saves
+      creature.ageTicks = restoreData.ageTicks ?? 18000;
+      creature.interactionCounts = restoreData.interactionCounts || {};
+      creature._lastStage = creature.stage;
+      creature._applyStageModifiers();
     }
 
     this.creatures.set(id, creature);
@@ -2370,6 +2451,29 @@ class Observer {
     this.bus.on('creature:named', (data) => {
       this.log(`${prefix(data.creatureId)}named "${data.name}"`, 'creature', 'creature');
     });
+
+    this.bus.on('creature:stage-changed', (data) => {
+      this.log(`${prefix(data.creatureId)}grew to ${data.newStage}!`, 'creature', 'creature');
+
+      // Record milestone memory
+      const creature = this.creatures.get(data.creatureId);
+      if (creature && creature.episodicMemory) {
+        const pos = this.sharedEnvironment.getEntityPosition(data.creatureId);
+        const mood = creature.moodDeriver.getMood(creature.driveManager.getState());
+        creature.episodicMemory.record({
+          tick: creature.tickCount,
+          action: `grew_to_${data.newStage}`,
+          type: 'milestone',
+          location: pos ? { x: pos.x, y: pos.y, region: positionToRegion(
+            pos.x, pos.y,
+            this.sharedEnvironment.width, this.sharedEnvironment.height,
+            creature.regionGrid.cols, creature.regionGrid.rows
+          )} : null,
+          driveChanges: {},
+          mood: mood.label
+        });
+      }
+    });
   }
 
   // ===== Controls =====
@@ -2393,7 +2497,7 @@ class Observer {
     document.getElementById('speedBtn').onclick = () => {
       this.currentSpeed = this.currentSpeed === 1 ? 2 : this.currentSpeed === 2 ? 5 : 1;
       this.tickLoop.setSpeed(this.currentSpeed);
-      document.getElementById('speedBtn').textContent = `Speed: ${this.currentSpeed}x`;
+      document.getElementById('speedBtn').textContent = `${this.currentSpeed}x`;
       this.log(`speed: ${this.currentSpeed}x`, 'system', 'system');
     };
 
@@ -2418,16 +2522,13 @@ class Observer {
   setupPanel() {
     const panel = document.getElementById('bottomPanel');
     const handle = document.getElementById('panelHandle');
+    const label = document.getElementById('panelToggleLabel');
+
     handle.addEventListener('click', () => {
       panel.classList.toggle('expanded');
-      setTimeout(() => {
-        const rect = this.canvas.getBoundingClientRect();
-        this.canvas.width = rect.width;
-        this.canvas.height = rect.height;
-        this.sharedEnvironment.width = rect.width;
-        this.sharedEnvironment.height = rect.height;
-        this.renderEnvironment();
-      }, 320);
+      label.textContent = panel.classList.contains('expanded')
+        ? '▼ Activity Log'
+        : '▲ Activity Log';
     });
   }
 
@@ -2590,6 +2691,16 @@ class Observer {
     journalPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
     journalClose.addEventListener('click', () => this.hideJournal());
 
+    // Rename button in journal header
+    const journalRename = document.getElementById('journalRename');
+    journalRename.addEventListener('click', () => {
+      const creatureId = journalOverlay.dataset.creatureId;
+      if (creatureId) {
+        this.hideJournal();
+        showNameInput(creatureId);
+      }
+    });
+
     // --- Pointer events on canvas ---
     this.canvas.addEventListener('pointerdown', (e) => {
       const pos = getCanvasCoords(e);
@@ -2616,44 +2727,11 @@ class Observer {
       const hitId = hitCreature(pos);
 
       if (hitId) {
-        const now = Date.now();
-
-        // Double-tap on same creature → show name input
-        if (now - this.lastTapTime < 300 && this.lastTapCreatureId === hitId) {
-          e.preventDefault();
-
-          // Cancel any pending tap timeout
-          if (this.tapTimeout) {
-            clearTimeout(this.tapTimeout);
-            this.tapTimeout = null;
-          }
-
-          // Cancel pending tap / drag
-          this.pendingTap = null;
-          if (this.draggingCreatureId === hitId) {
-            const creature = this.creatures.get(hitId);
-            if (creature) creature.isGrabbed = false;
-            this.draggingCreatureId = null;
-            this.dragStartPos = null;
-          }
-
-          showNameInput(hitId);
-          this.lastTapTime = 0;
-          this.lastTapCreatureId = null;
-          return;
-        }
-
-        // First tap on creature — record as pendingTap, don't start drag yet
-        this.lastTapTime = now;
-        this.lastTapCreatureId = hitId;
-        this.pendingTap = { creatureId: hitId, pos: { ...pos }, pointerId: e.pointerId, time: now };
+        // Record as pendingTap — drag starts if pointer moves > 5px, otherwise it's a tap
+        this.pendingTap = { creatureId: hitId, pos: { ...pos }, pointerId: e.pointerId, time: Date.now() };
         this.canvas.setPointerCapture(e.pointerId);
         return;
       }
-
-      this.lastTapTime = Date.now();
-      this.lastTapPos = { ...pos };
-      this.lastTapCreatureId = null;
 
       // Check for tap on user-dropped object (removal)
       const hitObj = hitObject(pos);
@@ -2694,16 +2772,11 @@ class Observer {
     });
 
     const endDrag = (e) => {
-      // If pendingTap is still active (no drag started) → it's a tap
+      // If pendingTap is still active (no drag started) → it's a tap → open journal
       if (this.pendingTap) {
         const tappedCreatureId = this.pendingTap.creatureId;
         this.pendingTap = null;
-
-        // Schedule single-tap → open journal (with delay for double-tap detection)
-        this.tapTimeout = setTimeout(() => {
-          this.tapTimeout = null;
-          this.showJournal(tappedCreatureId);
-        }, 310);
+        this.showJournal(tappedCreatureId);
         return;
       }
 
@@ -2779,15 +2852,23 @@ class Observer {
     const overlay = document.getElementById('journalOverlay');
     const speciesEl = document.getElementById('journalSpecies');
     const nameEl = document.getElementById('journalName');
+    const stageEl = document.getElementById('journalStage');
     const moodEl = document.getElementById('journalMood');
     const drivesEl = document.getElementById('journalDrives');
     const entriesEl = document.getElementById('journalEntries');
+
+    // Store creature ID for rename button
+    overlay.dataset.creatureId = creatureId;
 
     // Header
     speciesEl.textContent = creature.species;
     nameEl.textContent = creature.name || 'unnamed';
     const mood = creature.moodDeriver.getMood(creature.driveManager.getState());
     moodEl.textContent = mood.label || '';
+
+    // Stage badge
+    const ageMinutes = Math.floor(creature.ageTicks / 600);
+    stageEl.textContent = `${creature.stage} \u00b7 ${ageMinutes}m`;
 
     // Drive bars
     const driveState = creature.driveManager.getState();
@@ -2872,7 +2953,7 @@ class Observer {
   // ===== Persistence =====
   saveToStorage() {
     const state = {
-      version: 1,
+      version: 2,
       savedAt: Date.now(),
       creatures: [],
       environment: {
@@ -2893,7 +2974,9 @@ class Observer {
         associativeMap: creature.associativeMap ? creature.associativeMap.getState() : null,
         episodicMemory: creature.episodicMemory ? creature.episodicMemory.getState() : null,
         driveConfig: creature.driveConfig,
-        eatenFood: creature.eatenFood.map(f => ({ ...f }))
+        eatenFood: creature.eatenFood.map(f => ({ ...f })),
+        ageTicks: creature.ageTicks,
+        interactionCounts: creature.interactionCounts
       });
     }
 
@@ -2910,7 +2993,7 @@ class Observer {
       if (!raw) return false;
 
       const state = JSON.parse(raw);
-      if (!state || state.version !== 1) return false;
+      if (!state || (state.version !== 1 && state.version !== 2)) return false;
 
       // Restore environment objects
       this.sharedEnvironment.objects = state.environment.objects.map(obj => ({ ...obj }));
@@ -2929,11 +3012,25 @@ class Observer {
         this.addCreature(creatureData);
       }
 
-      // Apply elapsed time to drives and memory decay
+      // Apply elapsed time to drives, memory decay, and aging
+      const elapsedTicks = Math.floor(cappedElapsedMs / 100); // 100ms per tick
       for (const [, creature] of this.creatures) {
         creature.driveManager.update(cappedElapsedMs);
         if (creature.associativeMap) creature.associativeMap.decay(cappedElapsedMs);
         if (creature.episodicMemory) creature.episodicMemory.decay(cappedElapsedMs);
+        // Age by elapsed real time
+        creature.ageTicks += elapsedTicks;
+        const newStage = creature.stage;
+        if (newStage !== creature._lastStage) {
+          creature._applyStageModifiers();
+          this.bus.emit('creature:stage-changed', {
+            creatureId: creature.id,
+            oldStage: creature._lastStage,
+            newStage,
+            ageTicks: creature.ageTicks
+          });
+          creature._lastStage = newStage;
+        }
       }
 
       this.renderEnvironment();
