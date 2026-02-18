@@ -1,4 +1,4 @@
-// Inline components for browser demo - Phase 1.5
+// Inline components for browser demo - Phase 2B (Terrarium Interaction)
 // In production, these would be bundled from the parts-bin
 
 // ===== EVENT BUS =====
@@ -638,7 +638,7 @@ class SpriteRenderer {
     this.jitterOffset = { x: 0, y: 0 };
   }
 
-  render(position, mood) {
+  render(position, mood, name) {
     const valence = mood.valence ?? 0;
     const arousal = mood.arousal ?? 0;
 
@@ -665,10 +665,24 @@ class SpriteRenderer {
     const finalY = position.y + this.bounceOffset + this.jitterOffset.y;
 
     // Lobster emoji
+    this.ctx.fillStyle = '#ffffff';
     this.ctx.font = `${this.spriteSize}px serif`;
     this.ctx.textAlign = 'center';
     this.ctx.textBaseline = 'middle';
     this.ctx.fillText('🦞', finalX, finalY);
+
+    // Name above creature
+    if (name) {
+      this.ctx.font = '10px Monaco, monospace';
+      this.ctx.textAlign = 'center';
+      this.ctx.textBaseline = 'bottom';
+      this.ctx.shadowColor = 'rgba(0,0,0,0.8)';
+      this.ctx.shadowBlur = 3;
+      this.ctx.fillStyle = '#aaa';
+      this.ctx.fillText(name, finalX, finalY - this.spriteSize / 2 - 4);
+      this.ctx.shadowColor = 'transparent';
+      this.ctx.shadowBlur = 0;
+    }
 
     // Mood label below creature
     if (mood.label) {
@@ -841,6 +855,200 @@ class ActionGenerator {
   }
 }
 
+// ===== ASSOCIATIVE MAP =====
+class AssociativeMap {
+  constructor(config = {}) {
+    this.decayRate = config.decayRate ?? 0.001;
+    this.maxEntries = config.maxEntries ?? 100;
+    this.reinforceAmount = config.reinforceAmount ?? 0.2;
+    this.initialStrength = config.initialStrength ?? 0.3;
+    this.associations = new Map();
+  }
+
+  reinforce(key, valence, tick) {
+    const clamped = Math.max(-1, Math.min(1, valence));
+
+    if (this.associations.has(key)) {
+      const entry = this.associations.get(key);
+      const blendWeight = entry.strength;
+      entry.valence = entry.valence * blendWeight + clamped * (1 - blendWeight);
+      entry.valence = Math.max(-1, Math.min(1, entry.valence));
+      entry.strength = Math.min(1, entry.strength + this.reinforceAmount);
+      entry.reinforcements++;
+      entry.lastUpdated = tick;
+    } else {
+      if (this.associations.size >= this.maxEntries) {
+        this._evictWeakest();
+      }
+      this.associations.set(key, {
+        valence: clamped,
+        strength: this.initialStrength,
+        reinforcements: 1,
+        lastUpdated: tick
+      });
+    }
+  }
+
+  query(key) {
+    if (!this.associations.has(key)) return null;
+    return { ...this.associations.get(key) };
+  }
+
+  queryByPrefix(prefix) {
+    const results = [];
+    for (const [key, association] of this.associations) {
+      if (key.startsWith(prefix)) {
+        results.push({ key, association: { ...association } });
+      }
+    }
+    return results;
+  }
+
+  decay(elapsedMs) {
+    const decayAmount = this.decayRate * (elapsedMs / 1000);
+    const toEvict = [];
+    for (const [key, entry] of this.associations) {
+      entry.strength -= decayAmount;
+      if (entry.strength < 0.05) toEvict.push(key);
+    }
+    for (const key of toEvict) this.associations.delete(key);
+  }
+
+  size() { return this.associations.size; }
+
+  getState() {
+    const state = {};
+    for (const [key, entry] of this.associations) state[key] = { ...entry };
+    return state;
+  }
+
+  _evictWeakest() {
+    let weakestKey = null;
+    let weakestStrength = Infinity;
+    for (const [key, entry] of this.associations) {
+      if (entry.strength < weakestStrength) {
+        weakestStrength = entry.strength;
+        weakestKey = key;
+      }
+    }
+    if (weakestKey !== null) this.associations.delete(weakestKey);
+  }
+}
+
+// ===== EPISODIC MEMORY =====
+class EpisodicMemory {
+  constructor(eventBus, config = {}) {
+    this.eventBus = eventBus;
+    this.maxEpisodes = config.maxEpisodes ?? 200;
+    this.decayRate = config.decayRate ?? 0.002;
+    this.salienceDecayMultiplier = config.salienceDecayMultiplier ?? 0.5;
+    this.evictionThreshold = config.evictionThreshold ?? 0.1;
+    this.episodes = [];
+    this.nextId = 1;
+  }
+
+  record(episode) {
+    const totalDriveImpact = this._computeTotalDriveImpact(episode.driveChanges);
+    const isInteraction = episode.type === 'interaction';
+    const salience = Math.min(1.0, totalDriveImpact * 2.0 + (isInteraction ? 0.3 : 0));
+
+    const recorded = {
+      id: this.nextId++,
+      tick: episode.tick,
+      action: episode.action,
+      type: episode.type,
+      location: episode.location ? { ...episode.location } : null,
+      objectType: episode.objectType || null,
+      objectId: episode.objectId || null,
+      driveChanges: episode.driveChanges ? { ...episode.driveChanges } : {},
+      mood: episode.mood || null,
+      salience,
+      strength: 1.0
+    };
+
+    if (this.episodes.length >= this.maxEpisodes) this._evictWeakest();
+    this.episodes.push(recorded);
+
+    this.eventBus.emit('memory:recorded', {
+      id: recorded.id,
+      action: recorded.action,
+      objectType: recorded.objectType,
+      salience: recorded.salience
+    });
+
+    return { ...recorded };
+  }
+
+  query(filter = {}) {
+    let results = this.episodes;
+    if (filter.type) results = results.filter(ep => ep.type === filter.type);
+    if (filter.objectType) results = results.filter(ep => ep.objectType === filter.objectType);
+    if (filter.region) results = results.filter(ep => ep.location && ep.location.region === filter.region);
+    if (filter.minSalience !== undefined) results = results.filter(ep => ep.salience >= filter.minSalience);
+    if (filter.minStrength !== undefined) results = results.filter(ep => ep.strength >= filter.minStrength);
+    results = results.slice().sort((a, b) => b.strength - a.strength);
+    if (filter.limit) results = results.slice(0, filter.limit);
+    return results.map(ep => ({ ...ep }));
+  }
+
+  decay(elapsedMs) {
+    let forgottenCount = 0;
+    this.episodes = this.episodes.filter(ep => {
+      const effectiveRate = this.decayRate * (1.0 - ep.salience * this.salienceDecayMultiplier);
+      const decayAmount = effectiveRate * (elapsedMs / 1000);
+      ep.strength -= decayAmount;
+      if (ep.strength < this.evictionThreshold) { forgottenCount++; return false; }
+      return true;
+    });
+    if (forgottenCount > 0) {
+      this.eventBus.emit('memory:forgotten', { count: forgottenCount });
+    }
+  }
+
+  size() { return this.episodes.length; }
+
+  getState() {
+    return {
+      episodeCount: this.episodes.length,
+      episodes: this.episodes.map(ep => ({ ...ep }))
+    };
+  }
+
+  _computeTotalDriveImpact(driveChanges) {
+    if (!driveChanges) return 0;
+    let total = 0;
+    for (const delta of Object.values(driveChanges)) total += Math.abs(delta);
+    return total;
+  }
+
+  _evictWeakest() {
+    let weakestIdx = 0;
+    let weakestScore = Infinity;
+    for (let i = 0; i < this.episodes.length; i++) {
+      const score = this.episodes[i].strength * this.episodes[i].salience;
+      if (score < weakestScore) { weakestScore = score; weakestIdx = i; }
+    }
+    this.episodes.splice(weakestIdx, 1);
+  }
+}
+
+// ===== REGION GRID HELPERS =====
+function positionToRegion(x, y, envWidth, envHeight, cols, rows) {
+  const col = Math.min(cols - 1, Math.max(0, Math.floor(x / (envWidth / cols))));
+  const row = Math.min(rows - 1, Math.max(0, Math.floor(y / (envHeight / rows))));
+  return `${col},${row}`;
+}
+
+function regionToCenter(regionKey, envWidth, envHeight, cols, rows) {
+  const [col, row] = regionKey.split(',').map(Number);
+  const cellW = envWidth / cols;
+  const cellH = envHeight / rows;
+  return {
+    x: col * cellW + cellW / 2,
+    y: row * cellH + cellH / 2
+  };
+}
+
 // ===== CREATURE V2 =====
 class CreatureV2 {
   constructor(components) {
@@ -854,31 +1062,236 @@ class CreatureV2 {
     this.actionGenerator = components.actionGenerator;
     this.foodRespawnMs = components.foodRespawnMs ?? 15000;
 
+    // Memory components
+    this.associativeMap = components.associativeMap || null;
+    this.episodicMemory = components.episodicMemory || null;
+    this.memoryConfig = components.memoryConfig || {};
+    this.regionGrid = this.memoryConfig.regionGrid || { cols: 4, rows: 4 };
+    this.recallThreshold = this.memoryConfig.recallThreshold ?? 0.3;
+    this.memoryActionWeight = this.memoryConfig.memoryActionWeight ?? 1.0;
+    this.tickCount = 0;
+
     this.eatenFood = [];
+    this.isGrabbed = false;
+    this.name = null;
 
     this.bus.on('tick', (data) => this.onTick(data.elapsedMs));
   }
 
   onTick(elapsedMs) {
+    this.tickCount++;
+
+    // 1. Update drives
     this.driveManager.update(elapsedMs);
 
+    // 2. Compute mood
     const driveState = this.driveManager.getState();
     const mood = this.moodDeriver.getMood(driveState);
 
+    // 3. Decay memories
+    if (this.associativeMap) this.associativeMap.decay(elapsedMs);
+    if (this.episodicMemory) this.episodicMemory.decay(elapsedMs);
+
+    // If grabbed, skip autonomous behavior but still render
+    if (this.isGrabbed) {
+      this._processRespawns(elapsedMs);
+      const position = this.environment.getState().entity;
+      this.renderer.render(position, mood, this.name);
+      return;
+    }
+
+    // Snapshot drives before action for memory recording
+    const drivesBefore = { ...driveState };
+
+    // 4. Perceive
     const percepts = this.perception.perceive();
 
+    // 5. Generate actions from percepts
     const actions = this.actionGenerator.generate(percepts);
 
+    // 6. Generate memory actions
+    const memoryActions = this._generateMemoryActions(driveState);
+    for (const ma of memoryActions) actions.push(ma);
+
+    // 7. Select action
     const action = this.actionSelector.select(driveState, actions);
 
+    // 8. Execute action
     if (action) {
       this._executeAction(action, elapsedMs);
     }
 
+    // 9. Record episode
+    if (action) {
+      const drivesAfter = this.driveManager.getState();
+      this._recordMemory(action, drivesBefore, drivesAfter, mood.label);
+    }
+
+    // 10. Process respawns
     this._processRespawns(elapsedMs);
 
+    // 11. Render
     const position = this.environment.getState().entity;
-    this.renderer.render(position, mood);
+    this.renderer.render(position, mood, this.name);
+  }
+
+  _generateMemoryActions(driveState) {
+    if (!this.associativeMap || !this.episodicMemory) return [];
+
+    // Find dominant unsatisfied drive above 0.4
+    let dominantDrive = null;
+    let dominantValue = 0;
+    for (const [drive, value] of Object.entries(driveState)) {
+      if (value > 0.4 && value > dominantValue) {
+        dominantDrive = drive;
+        dominantValue = value;
+      }
+    }
+    if (!dominantDrive) return [];
+
+    // Query associative map for regions with positive valence + strength above threshold
+    const regionAssociations = this.associativeMap.queryByPrefix('region:');
+    const candidates = regionAssociations.filter(r =>
+      r.association.valence > 0 && r.association.strength >= this.recallThreshold
+    );
+
+    if (candidates.length === 0) return [];
+
+    const envState = this.environment.getState();
+    const entityPos = envState.entity;
+    const memoryActions = [];
+
+    // Map drive names to the objectTypes that help them
+    const driveToObjectType = { hunger: 'food', curiosity: 'landmark' };
+    const helpfulObjectType = driveToObjectType[dominantDrive];
+
+    for (const candidate of candidates) {
+      const regionKey = candidate.key.replace('region:', '');
+
+      // Check episodic memory for episodes that helped the dominant drive in this region
+      const episodes = this.episodicMemory.query({
+        region: regionKey,
+        minStrength: 0.2,
+        limit: 10
+      });
+
+      // Filter for episodes where the dominant drive decreased (was helped)
+      const helpfulEpisodes = episodes.filter(ep => {
+        if (helpfulObjectType && ep.objectType === helpfulObjectType) return true;
+        if (ep.driveChanges && ep.driveChanges[dominantDrive] < 0) return true;
+        return false;
+      });
+
+      if (helpfulEpisodes.length === 0) continue;
+
+      // Generate recall action pointing toward region center
+      const center = regionToCenter(
+        regionKey,
+        this.environment.width,
+        this.environment.height,
+        this.regionGrid.cols,
+        this.regionGrid.rows
+      );
+
+      const direction = resolveDirection(entityPos.x, entityPos.y, center.x, center.y);
+      if (direction === 'none') continue;
+
+      const episodeWeight = Math.min(1, helpfulEpisodes.length / 3);
+      const weight = this.memoryActionWeight * candidate.association.strength * episodeWeight;
+
+      memoryActions.push({
+        id: `recall_${regionKey}_for_${dominantDrive}`,
+        satisfiesDrive: dominantDrive,
+        cost: 0,
+        weight: weight,
+        movement: { direction, distance: 15 },
+        fatigueCost: 0.01
+      });
+    }
+
+    if (memoryActions.length > 0) {
+      this.bus.emit('memory:recalled', {
+        regionCount: memoryActions.length,
+        drive: dominantDrive,
+        driveValue: dominantValue
+      });
+    }
+
+    return memoryActions;
+  }
+
+  _recordMemory(action, drivesBefore, drivesAfter, mood) {
+    if (!this.associativeMap || !this.episodicMemory) return;
+
+    // Compute drive deltas
+    const driveChanges = {};
+    let totalImpact = 0;
+    for (const [drive, before] of Object.entries(drivesBefore)) {
+      const after = drivesAfter[drive] ?? before;
+      const delta = after - before;
+      if (Math.abs(delta) > 0.001) {
+        driveChanges[drive] = delta;
+        totalImpact += Math.abs(delta);
+      }
+    }
+
+    // Determine episode type
+    const isInteraction = !!action.interactTarget;
+    const isMovement = !!action.movement;
+    const type = isInteraction ? 'interaction' : isMovement ? 'movement' : 'rest';
+
+    // Skip low-salience movement (routine wandering)
+    if (type === 'movement' && totalImpact < 0.03) return;
+
+    const envState = this.environment.getState();
+    const pos = envState.entity;
+    const regionKey = positionToRegion(
+      pos.x, pos.y,
+      this.environment.width, this.environment.height,
+      this.regionGrid.cols, this.regionGrid.rows
+    );
+
+    const objectType = this._getObjectType(action.interactTarget);
+
+    // Record episode
+    this.episodicMemory.record({
+      tick: this.tickCount,
+      action: action.id,
+      type,
+      location: { x: pos.x, y: pos.y, region: regionKey },
+      objectType,
+      objectId: action.interactTarget || null,
+      driveChanges,
+      mood
+    });
+
+    // Reinforce associative map
+    // Experience valence: negative drive deltas are positive (hunger going down = good)
+    let experienceValence = 0;
+    for (const delta of Object.values(driveChanges)) {
+      experienceValence -= delta; // drives going down = positive experience
+    }
+    experienceValence = Math.max(-1, Math.min(1, experienceValence));
+
+    this.associativeMap.reinforce(`region:${regionKey}`, experienceValence, this.tickCount);
+    if (objectType) {
+      this.associativeMap.reinforce(`objectType:${objectType}`, experienceValence, this.tickCount);
+    }
+  }
+
+  _getObjectType(objectId) {
+    if (!objectId) return null;
+
+    // Check live environment objects
+    const envState = this.environment.getState();
+    const liveObj = envState.objects.find(obj => obj.id === objectId);
+    if (liveObj) return liveObj.type;
+
+    // Check eaten food array
+    const eaten = this.eatenFood.find(f => f.id === objectId);
+    if (eaten) return eaten.type;
+
+    return null;
   }
 
   _executeAction(action, elapsedMs) {
@@ -917,20 +1330,25 @@ class CreatureV2 {
 
     if (!foodObj) return;
 
-    this.eatenFood.push({
-      id: foodObj.id,
-      x: foodObj.x,
-      y: foodObj.y,
-      type: foodObj.type,
-      radius: foodObj.radius,
-      timeRemaining: this.foodRespawnMs
-    });
+    const isUserDropped = foodObj.id.includes('_user_');
+
+    // Only queue respawn for built-in food, not user-dropped objects
+    if (!isUserDropped) {
+      this.eatenFood.push({
+        id: foodObj.id,
+        x: foodObj.x,
+        y: foodObj.y,
+        type: foodObj.type,
+        radius: foodObj.radius,
+        timeRemaining: this.foodRespawnMs
+      });
+    }
 
     this.environment.removeObject(foodId);
 
     this.bus.emit('creature:ate', {
       objectId: foodId,
-      respawnIn: this.foodRespawnMs
+      respawnIn: isUserDropped ? 0 : this.foodRespawnMs
     });
   }
 
@@ -967,6 +1385,45 @@ class CreatureV2 {
     } catch (e) {
       // Drive doesn't exist, skip
     }
+  }
+
+  recordExternalEvent(eventData) {
+    if (!this.episodicMemory) return;
+
+    // Apply drive changes if specified
+    if (eventData.driveChanges) {
+      for (const [drive, delta] of Object.entries(eventData.driveChanges)) {
+        this._addToDrive(drive, delta);
+      }
+    }
+
+    // Compute region from location
+    const location = eventData.location || {};
+    if (location.x !== undefined && location.y !== undefined && !location.region) {
+      location.region = positionToRegion(
+        location.x, location.y,
+        this.environment.width, this.environment.height,
+        this.regionGrid.cols, this.regionGrid.rows
+      );
+    }
+
+    const episode = this.episodicMemory.record({
+      tick: this.tickCount,
+      action: eventData.action,
+      type: eventData.type || 'manipulation',
+      location,
+      objectType: eventData.objectType || null,
+      driveChanges: eventData.driveChanges || {},
+      mood: eventData.mood || null
+    });
+
+    // Reinforce associative map for the location region
+    if (this.associativeMap && location.region) {
+      const valence = eventData.associativeValence ?? 0.2;
+      this.associativeMap.reinforce(`region:${location.region}`, valence, this.tickCount);
+    }
+
+    return episode;
   }
 
   getState() {
@@ -1115,7 +1572,14 @@ class Observer {
         approachDistance: 15,
         interactRange: 15
       },
-      foodRespawnMs: 15000
+      foodRespawnMs: 15000,
+      memory: {
+        regionGrid: { cols: 4, rows: 4 },
+        associativeMap: { decayRate: 0.001, maxEntries: 100, reinforceAmount: 0.2, initialStrength: 0.3 },
+        episodicMemory: { maxEpisodes: 200, decayRate: 0.002, salienceDecayMultiplier: 0.5, evictionThreshold: 0.1 },
+        recallThreshold: 0.3,
+        memoryActionWeight: 1.0
+      }
     };
 
     // Create Phase 1.5 creature
@@ -1126,6 +1590,10 @@ class Observer {
     const perception = new SimplePerception(this.bus, environment, config.perception);
     const renderer = new SpriteRenderer(this.bus, this.ctx, config.sprite);
     const actionGenerator = new ActionGenerator(config.actionGenerator);
+
+    // Create memory components
+    const associativeMap = new AssociativeMap(config.memory.associativeMap);
+    const episodicMemory = new EpisodicMemory(this.bus, config.memory.episodicMemory);
 
     // Setup canvas and rendering BEFORE creating creature
     // This ensures environment renders before sprite
@@ -1150,14 +1618,26 @@ class Observer {
       perception,
       renderer,
       actionGenerator,
-      foodRespawnMs: config.foodRespawnMs
+      foodRespawnMs: config.foodRespawnMs,
+      associativeMap,
+      episodicMemory,
+      memoryConfig: config.memory
     });
 
     this.tickLoop = new TickLoop(100, this.bus);
 
+    // Interaction state
+    this.isDragging = false;
+    this.dragStartPos = null;
+    this.userObjectCounter = 0;
+    this.lastTapTime = 0;
+    this.lastTapPos = null;
+    this.emojiPickerPos = null;
+
     this.setupEventListeners();
     this.setupControls();
     this.setupPanel();
+    this.setupTerrariumInteraction();
     this.renderEnvironment();
   }
 
@@ -1187,14 +1667,23 @@ class Observer {
     // Draw environment objects
     const state = this.creature.environment.getState();
     for (const obj of state.objects) {
-      const color = obj.type === 'food' ? '#4ecdc4' :
-                    obj.type === 'obstacle' ? '#ff6b6b' : '#95a5a6';
-      const alpha = obj.discovered ? '0.5' : '0.2';
+      const alpha = obj.discovered ? 0.5 : 0.2;
+      const color = obj.type === 'food' ? `rgba(78,205,196,${alpha})` :
+                    obj.type === 'obstacle' ? `rgba(255,107,107,${alpha})` :
+                    `rgba(149,165,166,${alpha})`;
 
-      this.ctx.fillStyle = color + alpha.substring(2);
+      this.ctx.fillStyle = color;
       this.ctx.beginPath();
       this.ctx.arc(obj.x, obj.y, obj.radius, 0, Math.PI * 2);
       this.ctx.fill();
+
+      // Label — use custom emoji if set, otherwise default by type
+      const emoji = obj.emoji || (obj.type === 'food' ? '🍕' : obj.type === 'obstacle' ? '🪨' : '⭐');
+      this.ctx.font = '14px serif';
+      this.ctx.textAlign = 'center';
+      this.ctx.textBaseline = 'middle';
+      this.ctx.fillStyle = '#ffffff';
+      this.ctx.fillText(emoji, obj.x, obj.y);
     }
   }
 
@@ -1235,6 +1724,39 @@ class Observer {
 
     this.bus.on('environment:respawned', (data) => {
       this.log(`${data.objectId} respawned`, 'environment', 'environment');
+    });
+
+    this.bus.on('memory:recorded', (data) => {
+      this.log(`recorded: ${data.action} (${data.objectType || 'none'}) sal:${data.salience.toFixed(2)}`, 'memory', 'memory');
+    });
+
+    this.bus.on('memory:recalled', (data) => {
+      this.log(`recall: ${data.regionCount} region(s) for ${data.drive} (${data.driveValue.toFixed(2)})`, 'memory', 'memory');
+    });
+
+    this.bus.on('memory:forgotten', (data) => {
+      this.log(`forgot ${data.count} episode(s) (decay)`, 'memory', 'memory');
+    });
+
+    // Terrarium interaction events
+    this.bus.on('terrarium:object-added', (data) => {
+      this.log(`dropped ${data.emoji} ${data.type} at (${Math.round(data.x)}, ${Math.round(data.y)})`, 'terrarium', 'terrarium');
+    });
+
+    this.bus.on('terrarium:object-removed', (data) => {
+      this.log(`removed ${data.type} at (${Math.round(data.x)}, ${Math.round(data.y)})`, 'terrarium', 'terrarium');
+    });
+
+    this.bus.on('creature:grabbed', () => {
+      this.log('grabbed', 'creature', 'creature');
+    });
+
+    this.bus.on('creature:placed', (data) => {
+      this.log(`placed (traveled ${data.distance}px)`, 'creature', 'creature');
+    });
+
+    this.bus.on('creature:named', (data) => {
+      this.log(`named "${data.name}"`, 'creature', 'creature');
     });
   }
 
@@ -1279,6 +1801,230 @@ class Observer {
     });
   }
 
+  setupTerrariumInteraction() {
+    const picker = document.getElementById('emojiPicker');
+    const nameOverlay = document.getElementById('nameInput');
+    const nameField = document.getElementById('nameField');
+
+    // --- Coordinate conversion ---
+    const getCanvasCoords = (e) => {
+      const rect = this.canvas.getBoundingClientRect();
+      return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+      };
+    };
+
+    // --- Hit detection ---
+    const hitCreature = (pos) => {
+      const entityPos = this.creature.environment.entityPosition;
+      const dx = pos.x - entityPos.x;
+      const dy = pos.y - entityPos.y;
+      return Math.sqrt(dx * dx + dy * dy) < 24; // generous touch target
+    };
+
+    const hitObject = (pos) => {
+      const state = this.creature.environment.getState();
+      for (const obj of state.objects) {
+        const dx = pos.x - obj.x;
+        const dy = pos.y - obj.y;
+        if (Math.sqrt(dx * dx + dy * dy) < obj.radius + 8) {
+          return obj;
+        }
+      }
+      return null;
+    };
+
+    // --- Emoji picker ---
+    const showPicker = (x, y) => {
+      this.emojiPickerPos = { x, y };
+      // Clamp to stay in view
+      const rect = this.canvas.getBoundingClientRect();
+      const pickerW = 148; // 3 * 44 + gaps + padding
+      const pickerH = 148;
+      const px = Math.min(x, rect.width - pickerW);
+      const py = Math.min(y, rect.height - pickerH);
+      picker.style.left = `${Math.max(0, px)}px`;
+      picker.style.top = `${Math.max(0, py)}px`;
+      picker.classList.add('visible');
+    };
+
+    const hidePicker = () => {
+      picker.classList.remove('visible');
+      this.emojiPickerPos = null;
+    };
+
+    const hideNameInput = () => {
+      nameOverlay.classList.remove('visible');
+    };
+
+    // Emoji option clicks
+    picker.addEventListener('pointerdown', (e) => {
+      const option = e.target.closest('.emoji-option');
+      if (!option) return;
+      e.stopPropagation();
+
+      const emoji = option.dataset.emoji;
+      const row = option.closest('.emoji-row');
+      const type = row.dataset.type;
+      const radiusByType = { food: 8, obstacle: 12, landmark: 10 };
+      const id = `${type}_user_${this.userObjectCounter++}`;
+      const pos = this.emojiPickerPos;
+
+      this.creature.environment.addObject({
+        id, x: pos.x, y: pos.y, type,
+        radius: radiusByType[type] || 8,
+        emoji
+      });
+
+      this.bus.emit('terrarium:object-added', { id, emoji, type, x: pos.x, y: pos.y });
+      hidePicker();
+    });
+
+    // Name input handling
+    const commitName = () => {
+      const val = nameField.value.trim();
+      if (val) {
+        this.creature.name = val;
+        this.bus.emit('creature:named', { name: val });
+      }
+      hideNameInput();
+    };
+
+    nameField.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitName();
+      } else if (e.key === 'Escape') {
+        hideNameInput();
+      }
+    });
+
+    nameField.addEventListener('blur', () => {
+      // Small delay so clicking away registers before hiding
+      setTimeout(() => commitName(), 100);
+    });
+
+    // Prevent pointer events on overlays from reaching canvas
+    nameOverlay.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+    // --- Pointer events on canvas ---
+    this.canvas.addEventListener('pointerdown', (e) => {
+      const pos = getCanvasCoords(e);
+
+      // If picker is showing, dismiss it on tap outside
+      if (picker.classList.contains('visible')) {
+        hidePicker();
+        return;
+      }
+
+      // If name input showing, dismiss it
+      if (nameOverlay.classList.contains('visible')) {
+        commitName();
+        return;
+      }
+
+      // Check for double-tap on creature (naming)
+      const now = Date.now();
+      if (hitCreature(pos)) {
+        if (now - this.lastTapTime < 300 && this.lastTapPos) {
+          // Double-tap → show name input
+          const entityPos = this.creature.environment.entityPosition;
+          nameField.value = this.creature.name || '';
+          nameOverlay.style.left = `${entityPos.x - 60}px`;
+          nameOverlay.style.top = `${entityPos.y - 50}px`;
+          nameOverlay.classList.add('visible');
+          nameField.focus();
+          this.lastTapTime = 0;
+          return;
+        }
+
+        // First tap on creature — start drag
+        this.lastTapTime = now;
+        this.lastTapPos = { ...pos };
+        this.isDragging = true;
+        this.dragStartPos = { ...this.creature.environment.entityPosition };
+        this.creature.isGrabbed = true;
+        this.canvas.setPointerCapture(e.pointerId);
+        this.bus.emit('creature:grabbed', {});
+        return;
+      }
+
+      this.lastTapTime = now;
+      this.lastTapPos = { ...pos };
+
+      // Check for tap on user-dropped object (removal)
+      const hitObj = hitObject(pos);
+      if (hitObj && hitObj.id.includes('_user_')) {
+        this.creature.environment.removeObject(hitObj.id);
+        this.bus.emit('terrarium:object-removed', {
+          id: hitObj.id, type: hitObj.type, x: hitObj.x, y: hitObj.y
+        });
+        return;
+      }
+
+      // Tap on empty space → show emoji picker
+      if (!hitObj) {
+        showPicker(pos.x, pos.y);
+      }
+    });
+
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (!this.isDragging) return;
+      const pos = getCanvasCoords(e);
+      // Clamp to bounds
+      const env = this.creature.environment;
+      env.entityPosition.x = Math.max(env.entityRadius, Math.min(env.width - env.entityRadius, pos.x));
+      env.entityPosition.y = Math.max(env.entityRadius, Math.min(env.height - env.entityRadius, pos.y));
+    });
+
+    const endDrag = (e) => {
+      if (!this.isDragging) return;
+      this.isDragging = false;
+      this.creature.isGrabbed = false;
+
+      const currentPos = { ...this.creature.environment.entityPosition };
+      const dx = currentPos.x - this.dragStartPos.x;
+      const dy = currentPos.y - this.dragStartPos.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+
+      // Emit placed event
+      this.bus.emit('creature:placed', {
+        from: this.dragStartPos,
+        to: currentPos,
+        distance: Math.round(distance)
+      });
+
+      // Record memory event — arousal spike from being moved
+      const mood = this.creature.moodDeriver.getMood(this.creature.driveManager.getState());
+      this.creature.recordExternalEvent({
+        action: 'grabbed_and_placed',
+        type: 'manipulation',
+        location: { x: currentPos.x, y: currentPos.y },
+        driveChanges: { curiosity: 0.15 },
+        mood: mood.label,
+        associativeValence: 0.2 // destination gets positive association
+      });
+
+      // If creature was grabbed from a content region, reinforce origin with slight negative
+      if (this.creature.associativeMap && mood.valence > 0.2) {
+        const originRegion = positionToRegion(
+          this.dragStartPos.x, this.dragStartPos.y,
+          this.creature.environment.width, this.creature.environment.height,
+          this.creature.regionGrid.cols, this.creature.regionGrid.rows
+        );
+        this.creature.associativeMap.reinforce(
+          `region:${originRegion}`, -0.1, this.creature.tickCount
+        );
+      }
+
+      this.dragStartPos = null;
+    };
+
+    this.canvas.addEventListener('pointerup', endDrag);
+    this.canvas.addEventListener('pointercancel', endDrag);
+  }
+
   log(message, category, type) {
     const entry = document.createElement('div');
     entry.className = 'log-entry';
@@ -1310,5 +2056,6 @@ class Observer {
 
 // Start the observer
 const observer = new Observer();
-observer.log('Observer initialized - Phase 1.5', 'system', 'system');
+observer.log('Observer initialized - Phase 2B (Terrarium Interaction)', 'system', 'system');
+observer.log('Tap to drop objects · Drag the lobster · Double-tap to name it', 'system', 'system');
 observer.log('Click "Start" to begin', 'system', 'system');

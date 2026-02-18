@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>Observer - Phase 1.5</title>
+  <title>Observer - Phase 2B</title>
   <style>
     * {
       margin: 0;
@@ -40,6 +40,7 @@
       width: 100%;
       height: 100%;
       display: block;
+      touch-action: none;
     }
 
     /* ---- Bottom panel: collapsible log + controls ---- */
@@ -128,6 +129,8 @@
     .log-category.environment { color: #74b9ff; }
     .log-category.perception { color: #55efc4; }
     .log-category.creature { color: #ffeaa7; }
+    .log-category.memory { color: #fd79a8; }
+    .log-category.terrarium { color: #00cec9; }
 
     .log-message {
       color: #ccc;
@@ -166,12 +169,105 @@
     button:active {
       background: #222;
     }
+
+    /* Emoji picker */
+    .emoji-picker {
+      display: none;
+      position: absolute;
+      background: rgba(30, 30, 30, 0.95);
+      border: 1px solid #555;
+      border-radius: 8px;
+      padding: 8px;
+      z-index: 10;
+    }
+
+    .emoji-picker.visible {
+      display: block;
+    }
+
+    .emoji-row {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 4px;
+    }
+
+    .emoji-row:last-child {
+      margin-bottom: 0;
+    }
+
+    .emoji-option {
+      width: 44px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      cursor: pointer;
+      border-radius: 6px;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    .emoji-option:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .emoji-option:active {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    /* Name input overlay */
+    .name-input-overlay {
+      display: none;
+      position: absolute;
+      z-index: 10;
+    }
+
+    .name-input-overlay.visible {
+      display: block;
+    }
+
+    .name-input-overlay input {
+      background: rgba(30, 30, 30, 0.95);
+      border: 1px solid #555;
+      border-radius: 6px;
+      color: #e0e0e0;
+      font-family: 'Monaco', 'Courier New', monospace;
+      font-size: 13px;
+      padding: 6px 10px;
+      width: 120px;
+      outline: none;
+    }
+
+    .name-input-overlay input:focus {
+      border-color: #00cec9;
+    }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="terrarium">
       <canvas id="canvas"></canvas>
+      <div class="emoji-picker" id="emojiPicker">
+        <div class="emoji-row" data-type="food">
+          <span class="emoji-option" data-emoji="🍕">🍕</span>
+          <span class="emoji-option" data-emoji="🍎">🍎</span>
+          <span class="emoji-option" data-emoji="🌿">🌿</span>
+        </div>
+        <div class="emoji-row" data-type="obstacle">
+          <span class="emoji-option" data-emoji="🪨">🪨</span>
+          <span class="emoji-option" data-emoji="🔥">🔥</span>
+          <span class="emoji-option" data-emoji="⚡">⚡</span>
+        </div>
+        <div class="emoji-row" data-type="landmark">
+          <span class="emoji-option" data-emoji="⭐">⭐</span>
+          <span class="emoji-option" data-emoji="🏠">🏠</span>
+          <span class="emoji-option" data-emoji="🌸">🌸</span>
+        </div>
+      </div>
+      <div class="name-input-overlay" id="nameInput">
+        <input type="text" id="nameField" placeholder="name..." maxlength="12" autocomplete="off">
+      </div>
     </div>
 
     <div class="bottom-panel" id="bottomPanel">
