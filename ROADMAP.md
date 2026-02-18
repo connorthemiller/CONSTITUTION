@@ -12,7 +12,7 @@ The first creature will be simple. That's the point. A creature with 3 drives an
 
 ---
 
-## Phase 0: Foundation
+## Phase 0: Foundation ✅
 
 *Build the absolute minimum infrastructure to run and observe an entity.*
 
@@ -88,7 +88,7 @@ No sprites yet. No config system yet. Just: *a thing that moves, and a log of wh
 
 ---
 
-## Phase 1: A Creature That Behaves
+## Phase 1: A Creature That Behaves ✅
 
 *Add enough to make the dot feel like a creature, not a screensaver.*
 
@@ -158,7 +158,7 @@ Vertical stack layout — terrarium dominates the screen, collapsible bottom pan
 
 ---
 
-## Phase 2: Memory & Interaction
+## Phase 2: Memory & Interaction ✅
 
 *The creature remembers. The user participates. This is where it stops being a screensaver and starts being a pet.*
 
@@ -263,7 +263,7 @@ Each creature gets a user-assigned name displayed above or below the emoji. This
 
 ---
 
-## Phase 3: Individuality & Social
+## Phase 3: Individuality & Social ✅
 
 *Multiple creatures, divergent personalities, social dynamics.*
 
@@ -313,41 +313,115 @@ If they're still interchangeable, the memory system isn't working deeply enough.
 
 **Phase 3 Milestone:** Two named lobsters in one terrarium. They have different histories. One hangs out near the food corner, the other explores the edges. They notice each other. You can tell them apart by behavior, not just by name. Close the browser, come back tomorrow — they remember.
 
+### 3.6 — Chiang Test Validation (Not Yet Run)
+
+The structural work is done. What remains is the *empirical* test: raise two creatures differently and verify behavioral divergence. This can be done informally through play — feed one creature in one corner, feed the other elsewhere, and observe over time whether their movement patterns actually diverge. This doesn't need code; it needs observation.
+
 ---
 
-## Phase 4: Sensory Experience
+## Phase 4: Expression & Communication ✅
+
+*Make internal state visible. A glance should tell you what a creature is feeling, thinking, remembering.*
+
+Phase 3 gave creatures memory, identity, and persistence — but they were opaque. You could read the event log, but you couldn't *glance* at a creature and understand its internal state. Phase 4 makes the invisible visible.
+
+### 4.1 — Behavioral Expression (SpriteRenderer)
+
+Event-driven visual effects layered onto the existing bounce/jitter animations:
+
+| Effect | Trigger | Visual |
+|--------|---------|--------|
+| Scale pulse | Eating, discovery | 30% size increase, smooth decay |
+| Trail | Movement speed > threshold | Species-colored fading dots behind creature |
+| Flinch | Grabbed, placed far away | Backward displacement, spring-back |
+| Sleepy sway | Mood is "sleepy" | Gentle sinusoidal side-to-side rocking |
+| Sparkles | Discovery | Gold particles radiating outward, fading |
+
+Each creature's SpriteRenderer subscribes to events filtered by its own `creatureId`. Effects decay naturally per frame — no timers, no cleanup.
+
+### 4.2 — Bubble Speech
+
+Floating text fragments that surface internal state. Purely algorithmic — no LLM.
+
+A `BubbleSpeech` class subscribes to creature events and maps them to short text pools with priorities (e.g. `creature:grabbed` → "!" at priority 9, `mood:changed` to sleepy → "zzz" at priority 2). Higher priority interrupts lower. A cooldown prevents chatter, bypassed for urgent events (priority ≥ 7). Bubbles fade in, hold, and fade out as white rounded-rect speech bubbles with a triangular tail.
+
+### 4.3 — Creature Journal
+
+Tap a creature to open a journal overlay showing:
+- **Header**: species emoji, name, current mood badge
+- **Drive bars**: colored fill bars for curiosity, hunger, fatigue
+- **Episode log**: formatted episodic memories from most recent to oldest
+
+A `JournalGenerator` class maps grid region keys to readable names ("the top-left corner", "the center") and pattern-matches episode actions to human-readable sentences ("Ate food near the left side", "Was picked up and moved to the center").
+
+### 4.4 — Interaction Model Refactor
+
+The pointer interaction was refactored to distinguish three gestures:
+- **Tap** (down + up, no movement): opens journal after 310ms delay
+- **Drag** (down + move >5px): picks up creature, existing behavior
+- **Double-tap** (two taps within 300ms): opens name input, unchanged
+
+The key change: `pointerdown` on a creature now records a `pendingTap` instead of immediately starting a drag. Only `pointermove` beyond a 5px threshold commits to dragging. This makes tap-to-inspect possible without interfering with drag-to-move.
+
+**Phase 4 Milestone:** Add a creature and watch it explore. You see trail dots behind it as it moves. It eats food — a scale pulse and "yum!" bubble. It discovers something — sparkles and "what's that?". It gets sleepy — gentle swaying and "zzz". Tap it — a journal opens showing its drives, mood, and a narrative of its memories. You can read its life story.
+
+---
+
+## Next Steps (Post–Phase 4)
+
+Phase 4 closed the gap between internal state and external legibility. The creature's body language, speech, and journal make it possible to understand what's happening inside without reading the event log. What's next falls into two categories: **depth** (richer terrarium dynamics) and **reach** (connecting to the outside world).
+
+### Option A: Deepen the Terrarium
+
+Stay inside the terrarium. Make the ecosystem richer before connecting it to anything external.
+
+- **Social behavior beyond approach** — Creatures currently approach each other out of curiosity but don't *do* anything when they meet. Add social actions: one creature could follow another, or they could influence each other's mood (a content creature calms a nearby anxious one). This makes the terrarium feel alive without any external input.
+- **Environmental complexity** — Day/night cycle (ambient light changes, creatures get fatigued at night). Terrain zones (a "warm" region vs a "cold" region that affects comfort). Weather events that temporarily change the environment.
+- **Richer memory integration** — Creatures currently bias action weights from memory, but they could also *plan*: "I'm hungry, I remember food is usually in that corner, I'll head there directly." Route memory (not just location-valence associations but spatial paths).
+
+### Option B: Sensory Experience (External Perception)
+
+Give creatures sensory adapters that let them perceive things beyond the terrarium walls.
+
+- **Reading Adapter** — Feed a URL/text to a creature. An LLM produces a percept (summary, valence, arousal). The creature "reads" and reacts. High-novelty content excites a curious creature; familiar topics get lower attention.
+- **Ambient Adapter** — Time-of-day, weather API. Low-salience background percepts that shift mood over the day. The creature knows it's nighttime.
+- **Attention Gate** — Filter incoming percepts by drive state and memory. A fatigued creature ignores low-salience input. A creature with positive associations toward a topic attends more closely.
+- **Working Memory** — Limited-capacity buffer of recent percepts and goals. What the creature is "thinking about right now."
+
+---
+
+## Phase 5: Sensory Experience
 
 *Give the creature real things to perceive from outside the terrarium.*
 
-### 4.1 — Reading Adapter (Module)
+### 5.1 — Reading Adapter (Module)
 
 Takes a URL or text, uses LLM to produce a percept (summary, novelty, valence, arousal, salience). The entity can "read" a web article and have an internal reaction.
 
-### 4.2 — Seeing Adapter (Module)
+### 5.2 — Seeing Adapter (Module)
 
 Takes an image, uses a vision model to produce a percept. The entity can "look at" a picture and react.
 
-### 4.3 — Ambient Adapter (Module)
+### 5.3 — Ambient Adapter (Module)
 
 Polls time-of-day, weather API, or other ambient data sources. Produces low-salience background percepts that shift mood. The entity knows it's nighttime, or that it's raining.
 
-### 4.4 — Attention Gate (Module)
+### 5.4 — Attention Gate (Module)
 
 Filters percepts based on drive state, memory, and salience. A fatigued entity ignores low-salience percepts. A curious entity attends to anything novel. A creature with positive associations toward a topic pays more attention to related content.
 
-### 4.5 — Working Memory (Module)
+### 5.5 — Working Memory (Module)
 
 Holds recent percepts and current goals. Limited capacity. Older items fade. This is what the entity is "thinking about right now." Interacts with episodic memory — current percepts can trigger recall of related episodes.
 
-**Phase 4 Milestone:** Drop a web article into the Observer. The lobster reads it, reacts, and the experience is stored in episodic memory. Next week you drop a related article — the lobster recalls the first one. Its reaction is informed by history, not just the current percept.
+**Phase 5 Milestone:** Drop a web article into the Observer. The lobster reads it, reacts, and the experience is stored in episodic memory. Next week you drop a related article — the lobster recalls the first one. Its reaction is informed by history, not just the current percept.
 
 ---
 
-## Phase 5 and Beyond
+## Phase 6 and Beyond
 
 These are visible on the horizon but not specified yet:
 
-- **Expression system** (personality through behavioral tendencies, not prompts)
 - **Developmental stages** (the entity matures over time, gaining capabilities)
 - **Video/audio adapters** (watching YouTube, listening to music)
 - **Environmental complexity** (terrain, weather, day/night cycles in the terrarium)
@@ -366,19 +440,19 @@ After Phase 2, you have a creature that **remembers and learns** — drop food i
 
 After Phase 3, you have **multiple creatures with distinct personalities** — raised differently, they behave differently. They persist across sessions. They notice each other. The Chiang Test passes.
 
-After Phase 4, you have creatures that **experience the outside world** — they read articles, react to images, know what time it is. Their memories span media and environment.
+After Phase 4, you have creatures that **express themselves** — body language, thought bubbles, and a tappable journal that tells their life story. You can glance at a creature and read its internal state.
+
+After Phase 5, you have creatures that **experience the outside world** — they read articles, react to images, know what time it is. Their memories span media and environment.
 
 Each phase produces something you can watch, enjoy, and learn from in the Observer. No blind building.
 
 ---
 
 > [!LLM-CONTEXT]
-> **Build in phase order.** Do not skip ahead to Phase 3 components before Phase 2 is complete and running in the Observer.
+> **Phases 0–4 are complete.** The terrarium has multiple persistent creatures with memory, drives, social perception, localStorage persistence, behavioral expression (trail, sparkles, flinch, sway, scale pulse), bubble speech, and a tappable creature journal. All code lives in `parts-bin/modules/observer-shell/demo.js` and `observer.html`.
 >
-> **Every component goes through the parts-bin certification** before the next one starts: works, tested, documented, frozen.
+> **The Chiang Test has not been formally run.** The structural work is in place (per-creature memory, associative maps, independent drive baselines), but divergent behavior hasn't been empirically validated through extended play.
 >
-> **Phase 2 has two parallel tracks** (Memory and Interaction). Track B items (tap-to-drop, drag-and-drop) can be built independently of Track A (memory primitives), but the real payoff comes when both exist — interaction events become memorable experiences.
+> **Next work should follow the "Next Steps (Post–Phase 4)" section above.** Option A (deepen terrarium — social behavior, environmental complexity, richer memory) and Option B (sensory experience — reading adapter, ambient adapter, attention gate) are the two paths forward.
 >
-> **The Chiang Test is the north star for Phase 3.** If two creatures raised differently don't diverge in behavior, the memory and preference systems need deepening.
->
-> When the user asks to build a component, check what phase it belongs to and whether its dependencies are in the parts bin. If not, build the dependencies first.
+> When the user asks to build a component, check what phase it belongs to and whether its dependencies exist in the current codebase.
