@@ -379,6 +379,15 @@ Stay inside the terrarium. Make the ecosystem richer before connecting it to any
 - **Environmental complexity** — Day/night cycle (ambient light changes, creatures get fatigued at night). Terrain zones (a "warm" region vs a "cold" region that affects comfort). Weather events that temporarily change the environment.
 - **Richer memory integration** — Creatures currently bias action weights from memory, but they could also *plan*: "I'm hungry, I remember food is usually in that corner, I'll head there directly." Route memory (not just location-valence associations but spatial paths).
 
+### Option C: Developmental Intelligence
+
+Build intelligence modules that grow visibly over a digient's lifespan, informed by octopus cognition. Rather than giving creatures fixed capabilities, add developmental stages where new behaviors emerge as the creature matures — expanding perception range, forming more complex associations, developing social preferences. The goal: a user can watch a digient get smarter over the course of days, not just accumulate memories. This builds on the existing drive/memory infrastructure and aligns with the "Developmental stages" item in Phase 6.
+
+**Open design parameters:**
+
+- **Digient lifespan** — For prototyping, a 2–3 day lifespan may be appropriate to witness a full developmental arc. This is a tunable parameter that needs testing — too short and there's no time for attachment, too long and development is invisible.
+- **Deployment** — Fly.io is the leading candidate for hosting a shareable prototype (already in use for other projects). This determines persistence strategy, session management, and whether digients run continuously or on-demand.
+
 ### Option B: Sensory Experience (External Perception)
 
 Give creatures sensory adapters that let them perceive things beyond the terrarium walls.

@@ -64,6 +64,56 @@ A useful design heuristic borrowed from *The Lifecycle of Software Objects*:
 
 Individuality must emerge from experience, not from parameter randomization.
 
+### Concrete Criteria
+
+The Chiang Test is the macro-level test. These five criteria make it testable at the feature level:
+
+1. **Boundary Test** — The digient reacts differently to the same stimulus over time. Requires consistent personality biases and emotional memory. If poking it on day one and day ten produces the same reaction, the system isn't learning.
+2. **Personality Test** — The digient's responses reflect its history, not a generic template. Stable drive weights and accumulated associations should produce answers that feel individual. Ask two digients the same question — the answers should diverge.
+3. **Growth Test** — The digient's priorities change as experience accumulates. Long-term memory shapes drive urgency. A creature that was chronically hungry early on might hoard food later even when satiated.
+4. **Caregiver Effect** — Different parenting styles create different outcomes. Attachment modeling and reinforcement loops mean that a consistently attentive caregiver produces a different digient than a neglectful one.
+5. **Surprise Test** — The digient does something its creator didn't explicitly design. Self-initiation and internal thought surfacing produce moments that feel alive. The most important criterion: if the creature never surprises you, it's a toy, not a digient.
+
+The underlying insight: **users don't need deep intelligence. They need observable internal struggle.** A creature visibly torn between curiosity and caution creates a stronger impression of life than one that solves puzzles efficiently.
+
+---
+
+## The Integration Thesis
+
+No single discipline solves the problem:
+
+- **Neuroscience** provides organizational principles but no implementation substrate.
+- **Toy design** provides legibility and engagement but no genuine internal complexity.
+- **LLM architecture** provides raw cognitive capacity but no continuity or motivation.
+
+The entity exists at the intersection. Each discipline compensates for the others' blind spots.
+
+```
+          Neuroscience
+          (organization)
+              /\
+             /  \
+            /    \
+           / THE  \
+          / ENTITY \
+         /----------\
+        /            \
+Toy Design    LLM Architecture
+(legibility)    (substrate)
+```
+
+### Neuroscience + Toy Design: Legible Internal States
+
+Neuroscience says the entity needs internal states (drives, affect, memory). Toy design says those states need to be *readable* by observers. The integration: internal states that are genuine (not performed) but expressed through clear behavioral signals — mood-driven animations, bubble speech, and a tappable journal that narrates the creature's inner life.
+
+### Neuroscience + LLM Architecture: Cognitive Loops
+
+Neuroscience says cognition is a loop (perceive → predict → act → update). LLM architecture provides the computational step. The integration: an agent loop where the LLM serves as the "cortex" — the prediction and planning engine — within a larger system that handles perception, memory, and action through algorithmic modules.
+
+### Toy Design + LLM Architecture: Personality Through Prompting
+
+Toy design says personality must be consistent and recognizable. LLM architecture provides linguistic and behavioral flexibility. The integration: personality that is baked into the entity's cognitive architecture (not a character sheet) and expressed through action, not just speech. Drive weights, memory biases, and associative maps create personality that emerges from experience rather than configuration.
+
 ---
 
 > [!LLM-CONTEXT]

@@ -1,7 +1,0 @@
-# Next Steps
-A document for me to write my ideas and hopes for the next direction of this project between builds. We are often updating the roadmap so I want to flesh out my thoughts here and integrate them into the rest of the project when I ask you, CLaude, to do so. 
-
-### 2/18/26
-* I love the current state of the project. I really want to focus on adding dynamic intelligence that grows over time in a way the user can see with their eyes. I am wondering if these creatures (which I will henceforth refer to as "digients" in reference to Ted Chiang's short story) can surprise the user with emergent intelligence that is gently supported by existing programming. I've added some documents (OCTOPUS_INTELLIGENCE.md, INTUITIVE_USER_TESTS.md) to help give some context as to what we want to build and where the influences should come from. Ideally, I want to build on existing infrastructure and add intelligence modules, with the hope that these could b e part of the digient's "developmental stages" mentioned in the ROADMAP's "Phase 6 and Beyond". 
-* Debating lifespan of digients. For prototyping, short lifespan seems to make sense. Perhaps 2-3 days woould be an appropriate lifespan to witness development. Open to input here, and would like to test and tweak this design requirement to see what works best for the user. 
-* We should prpepare to deploy and share a working prototype of this. We discussed Firebase and Supabase before, but I've been using Fly.io for my other projects and wonder if it will work for this one.

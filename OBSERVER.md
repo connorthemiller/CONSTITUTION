@@ -6,32 +6,35 @@ The interface for watching entities live. Without this, every design iteration i
 
 ## What It Is
 
-The Observer is a browser-based window with two primary panels:
+The Observer is a mobile-first browser interface with two layers:
 
-1. **The Terrarium** — A canvas rendering of the entity (an animated sprite/creature) moving and behaving in a small visual environment.
-2. **The Internals Log** — A scrolling, chat-like feed showing everything happening inside the entity: perceptions, drive states, decisions made, actions selected, memories retrieved, mood shifts.
+1. **The Terrarium** — A full-screen canvas where creatures live as animated emoji sprites (🦞🦀🦐🦑) with mood labels, behavioral animations (trails, sparkles, flinch, sleepy sway), and bubble speech.
+2. **The Activity Log** — A collapsible overlay panel at the bottom of the screen showing color-coded internal events: perceptions, drive states, decisions, actions, memory operations.
 
-The Terrarium shows you *what* the creature is doing. The Internals Log shows you *why*.
+The Terrarium shows you *what* the creature is doing. The Activity Log shows you *why*. Controls (Start, Pause, Speed 1x/2x/5x) sit at the top of the screen.
 
 ```
-┌──────────────────────────────────────────────────────────────┐
-│  Observer                                              [—][×]│
-├────────────────────────────────┬─────────────────────────────┤
-│                                │ [perception] noticed: edge  │
-│                                │ [drive] curiosity: 0.7 ▲    │
-│        ~~                      │ [drive] comfort: 0.4 ▼      │
-│       <º )>  ~                 │ [decision] exploring...     │
-│        ~~      ·               │ [action] move → northeast   │
-│          .  ·    .             │ [affect] valence: +0.3      │
-│      ·        .                │ [memory] stored: new area   │
-│                                │ [drive] curiosity: 0.6 ▼    │
-│                                │ [perception] noticed: object│
-│                                │ [decision] investigating... │
-│                                │                             │
-├────────────────────────────────┴─────────────────────────────┤
-│  config: basic_lobster.json  │ tick: 847  │ ▶ running        │
-└──────────────────────────────────────────────────────────────┘
+┌─────────────────────────────┐
+│  ▶ Pause   1x   [≡ Log]    │
+│                             │
+│      🦞 curious             │
+│       · · ·    "what's      │
+│                 that?"      │
+│            🍕               │
+│                             │
+│   🦐 content    🦀 sleepy   │
+│                     zzz     │
+│                             │
+├─────────────────────────────┤
+│ ▾ Activity Log              │
+│ [perception] 🦞 noticed food│
+│ [decision] 🦞 approaching   │
+│ [drive] 🦀 fatigue: 0.8 ▲   │
+│ [mood] 🦀 → sleepy          │
+└─────────────────────────────┘
 ```
+
+The layout is a vertical stack designed for phone shareability. The terrarium dominates the screen; the log is an overlay that sits on top rather than pushing content around. Tap a creature to open its journal (drives, mood, episodic memories in narrative form).
 
 ---
 
@@ -55,7 +58,7 @@ These are creatures. Watching them live should be **enjoyable**. The Observer is
 
 ## The Terrarium
 
-The left panel. A 2D canvas environment where the entity exists as an animated sprite.
+The full-screen canvas environment where creatures live as animated emoji sprites.
 
 ### Environment Rendering
 
@@ -79,9 +82,9 @@ At a glance, an observer should be able to read:
 
 ---
 
-## The Internals Log
+## The Activity Log
 
-The right panel. A scrolling feed of the entity's internal events, formatted for human readability.
+The collapsible overlay panel. A scrolling feed of the entity's internal events, formatted for human readability.
 
 ### Log Categories
 
@@ -186,11 +189,14 @@ This is a sketch, not a spec. The actual config schema will emerge as modules ar
 
 ## Open Design Questions
 
-- **Playback controls:** Should the Observer support pause, step-forward, speed-up, rewind? (Probably yes, at least pause and speed.)
-- **Filtering:** Should the Internals Log be filterable by category? (Probably yes.)
-- **Multiple entities:** What does the Observer look like with 2+ entities in the same terrarium?
-- **Interaction:** Should the user be able to interact with the terrarium (place objects, poke the creature, add stimuli)? This could be powerful for testing but adds scope.
-- **State snapshots:** Should you be able to save and restore the entity's full state at any tick?
+- **State snapshots:** Should you be able to save and restore the entity's full state at any tick? (State persistence exists via localStorage, but point-in-time snapshots are not yet implemented.)
+
+## Resolved Design Questions
+
+- **Playback controls** — Start, Pause, Speed (1x/2x/5x) implemented. *(Phase 0)*
+- **Filtering** — Activity log uses color-coded categories ([perception], [drive], [decision], [action], [memory], [mood]). *(Phase 0)*
+- **Multiple entities** — Multi-creature terrarium with per-creature identity, memory, and visual differentiation. *(Phase 3)*
+- **Interaction** — Tap-to-inspect (opens journal), drag-to-move (displaces creature), tap-to-drop objects (emoji picker for food/obstacles/landmarks), double-tap to rename. *(Phases 2–4)*
 
 ---
 

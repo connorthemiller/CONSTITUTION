@@ -14,6 +14,8 @@ Shared terminology used across all constitution documents. When a term could mea
 
 **Behavior** — An action that arises from internal state + environmental context, as opposed to a *response*, which is a direct reaction to input. Behavior implies motivation; response implies stimulus.
 
+**Bubble speech** — Floating text fragments that surface a creature's internal state in the terrarium. Purely algorithmic, not LLM-generated. Mapped from creature events to short text pools with priorities — high-priority events (being grabbed) interrupt low-priority ones (mood shifts). The creature's "voice" without language.
+
 **Central Pattern Generator (CPG)** — A circuit that produces rhythmic or patterned output without requiring patterned input. In this toolkit: any subsystem configuration that generates endogenous activity (self-initiated behavior) rather than only reacting to stimuli.
 
 **Continuity** — The entity's persistence of self across time and sessions. The quality that makes Tuesday's entity the "same one" as Monday's.
@@ -21,6 +23,8 @@ Shared terminology used across all constitution documents. When a term could mea
 **Degeneracy** — The principle (from Marder's STG research) that many different internal parameterizations can produce functionally equivalent behavior. A well-designed system is robust to variation in its components' specific values.
 
 **Development** — Change in the entity's capacities and character over time as a result of experience, not reconfiguration. Analogous to growth, not software updates.
+
+**Digient** — A digital entity assembled from this toolkit. Term borrowed from Ted Chiang's *The Lifecycle of Software Objects*. Preferred over "creature," "pet," or "agent" when referring to the entities this project produces.
 
 **Drive** — A persistent internal motivation that produces action-seeking when unsatisfied. Analogous to biological drives like hunger or curiosity. Drives fluctuate but do not disappear.
 
@@ -36,9 +40,13 @@ Shared terminology used across all constitution documents. When a term could mea
 
 **Percept** — A structured unit of processed sensory input, produced by an adapter. Contains: source, summary, content, novelty, valence, arousal, salience, timestamp. The common format that all sensory channels output and all downstream modules consume.
 
+**Salience** — How relevant a percept or memory is to current drives and goals. High-salience events get more attention and stronger memory encoding. Salience is computed contextually — the same event can be high-salience to a hungry creature and low-salience to a satiated one.
+
 **Tick** — One cycle of the entity's internal clock. All modules update per tick. The Observer syncs to ticks. Ticks are the entity's subjective time, independent of wall clock.
 
-**Internals Log** — The right panel of the Observer. A scrolling, human-readable feed of the entity's internal events (perceptions, drive changes, decisions, memory operations). Shows *why* the creature is doing what it's doing.
+**Internals Log** — The scrolling, human-readable feed of the entity's internal events (perceptions, drive changes, decisions, memory operations). Shows *why* the creature is doing what it's doing. Implemented as a collapsible overlay panel in the Observer.
+
+**Journal** — A creature's tappable biographical overlay showing drives (as colored fill bars), current mood, and episodic memory formatted as a narrative. Opened by tapping a creature in the terrarium. The journal makes internal state accessible without requiring the activity log.
 
 **Module / Subsystem** — A single swappable component of the toolkit (e.g., a memory system, a drive system, a perception front-end). Has clear interfaces for connecting to other modules. Can be replaced with a different implementation of the same function.
 
