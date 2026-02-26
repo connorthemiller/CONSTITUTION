@@ -1,0 +1,30 @@
+{
+  "hosting": {
+    "public": "parts-bin/modules/observer-shell",
+    "ignore": [
+      "*.test.js",
+      "*.md",
+      "package.json",
+      "package-lock.json",
+      "serve.py",
+      "node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/observer.html"
+      }
+    ],
+    "headers": [
+      {
+        "source": "**/*.js",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=3600"
+          }
+        ]
+      }
+    ]
+  }
+}

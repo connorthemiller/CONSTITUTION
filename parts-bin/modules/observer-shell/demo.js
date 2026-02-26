@@ -2217,7 +2217,8 @@ class Observer {
     // Try to restore from localStorage
     this.log('Phase 3 - Individuality & Social', 'system', 'system');
     if (!this.loadFromStorage()) {
-      this.log('Add creatures with "+ Creature" button', 'system', 'system');
+      // First visit: add a creature so there's something alive immediately
+      this.addCreature();
       this.log('Tap to drop objects \u00b7 Drag creatures \u00b7 Tap creature for journal', 'system', 'system');
       this.renderEnvironment();
     }
@@ -2225,6 +2226,10 @@ class Observer {
     this.updateCreatureIndicator();
     this.updateAddCreatureBtn();
     this.startAutoSave();
+
+    // Auto-start the simulation
+    this.tickLoop.start();
+    this.log('started', 'system', 'system');
   }
 
   // ===== Creature Factory =====
